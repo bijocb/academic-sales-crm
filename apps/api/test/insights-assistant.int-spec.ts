@@ -57,6 +57,8 @@ describe('Management insights and assistant', () => {
       ['e1', 'SALES_EXECUTIVE', 'TEAM', 'B1'],
       ['e2', 'SALES_EXECUTIVE', 'TEAM', 'B1'],
       ['e3', 'SALES_EXECUTIVE', 'TEAM', 'B1'],
+      ['mkt', 'MARKETING_MANAGER', 'BRAND', 'B1'],
+      ['acc', 'ACCOUNTS_OFFICER', 'BRAND', 'B1'],
     ] as const) {
       id[k] = await createUser(ctx.owner, a, `${k}@insights.test`, [
         { role, scope, ...(brand ? { brand } : {}) },
@@ -221,7 +223,7 @@ describe('Management insights and assistant', () => {
   });
 
   describe('weekly digest', () => {
-    it('Monday 09:00: leaders and management get it once (with the AI brief); executives do not', async () => {
+    it('Monday 09:00: leaders, brand managers and management get it once (with the AI brief); executives, marketing and accounts do not', async () => {
       ctx.clock.set(new Date('2026-11-30T02:00:00Z')); // Monday 07:30 IST: too early
       await ctx.app.get(DigestService).schedule();
       expect(await ctx.owner.job.count({ where: { type: 'insights.digest' } })).toBe(0);
@@ -238,7 +240,9 @@ describe('Management insights and assistant', () => {
       expect(mail.text).toContain('for 2026-11-23 to 2026-11-29');
       expect(mail.text).toContain('[SANDBOX] Weekly brief');
       expect(mail.text).toContain('e1 has 6 overdue tasks');
-      expect(ctx.mail.sent.some((m) => m.to.startsWith('e1@'))).toBe(false);
+      expect(ctx.mail.sent.some((m) => /^(e1|mkt|acc)@/.test(m.to))).toBe(false);
+      // They still see insights on the page (brand-level report access), just no weekly digest.
+      expect((await get('mkt', '/insights')).status).toBe(200);
       expect(await ctx.owner.assistantQuestion.count({ where: { kind: 'BRIEF' } })).toBe(3);
       // Later ticks the same Monday send nothing again.
       ctx.clock.set(new Date('2026-11-30T06:00:00Z'));

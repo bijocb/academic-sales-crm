@@ -14,9 +14,8 @@
   organization. Executives do not get insights.
 
 - **Weekly digest**: every Monday from 08:00 (organization time), an in-app notification, phone push and e-mail with
-  last week's insights. It goes to everyone with team-level report access or above: team leaders, brand managers,
-  organization admins and management viewers, plus marketing managers and accounts officers, whose roles include
-  report access.
+  last week's insights. It goes to team leaders, brand managers, organization admins and management viewers only.
+  Marketing managers, accounts officers and custom roles do not get it, but they still see insights on the page.
 - **Ask the CRM**: questions in plain language, answered by Claude (Anthropic) from the report figures, for example:
   "Who in my team needs help this week?", "Why did admissions drop this month?", "Which campaigns give the cheapest
   admissions?". The answer lists what it looked at. The Monday e-mail can include a short AI-written summary.

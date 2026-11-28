@@ -29,8 +29,9 @@ leaders, brand managers and org admins / management**.
   compared with the 7 days before. Scope follows the report engine (`ReportsService.context`), so nobody sees insights
   outside their scope.
 - **Weekly digest:** the scheduler tick enqueues `insights.digest:<org>:<week>` on Mondays from 08:00 in the
-  organization's time zone. That job enqueues one `insights.digest.user:<user>:<week>` job per recipient: an active user
-  with `report.read` at team level or above. Each recipient gets an in-app notification (pushed to the phone) and an
+  organization's time zone. That job enqueues one `insights.digest.user:<user>:<week>` job per recipient: an active user with the
+  Team leader, Brand manager, Organization admin or Management viewer role (owner decision) who still has
+  `report.read` at team level or above. Each recipient gets an in-app notification (pushed to the phone) and an
   e-mail covering the last 7 complete days. When the assistant is on, the e-mail also carries the AI-written brief. If
   the AI fails, the digest goes out without it.
 

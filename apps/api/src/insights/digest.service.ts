@@ -14,6 +14,11 @@ import { InsightsService, isManager } from './insights.service';
 
 /** Mondays from this local hour (organization time zone), A-051. */
 const DIGEST_HOUR = 8;
+/**
+ * Owner decision (A-051): the digest goes to team leaders, brand managers, organization admins and management
+ * viewers only, not to other roles with report access (marketing managers, accounts officers, custom roles).
+ */
+export const DIGEST_ROLES = ['TEAM_LEADER', 'BRAND_MANAGER', 'ORG_ADMIN', 'MANAGEMENT_VIEWER'];
 
 /**
  * Weekly insights digest (A-051) with the optional AI brief (A-052): one job per organization and week, which
@@ -85,11 +90,17 @@ export class DigestService {
     });
   }
 
-  /** Recipients: active users with team-level report access or above. */
+  /** Recipients: active users holding a digest role who still have team-level report access or above. */
   private async orgJob(organizationId: string, payload: unknown) {
     const { week } = payload as { week: string };
     const users = await this.db.tenant(organizationId, (tx) =>
-      tx.user.findMany({ where: { status: 'ACTIVE' }, select: { id: true } }),
+      tx.user.findMany({
+        where: {
+          status: 'ACTIVE',
+          roleAssignments: { some: { revokedAt: null, role: { key: { in: DIGEST_ROLES } } } },
+        },
+        select: { id: true },
+      }),
     );
     let recipients = 0;
     for (const u of users) {
