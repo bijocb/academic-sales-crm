@@ -82,6 +82,8 @@ import { PushService } from './push/push.service';
 import { MetaService, SECRET_BOX } from './leads/meta.service';
 import { StatusService } from './jobs/status.service';
 import { AiService } from './ai/ai.service';
+import { MessagingController } from './messaging/messaging.controller';
+import { MessagingService } from './messaging/messaging.service';
 import { AssistantService } from './assistant/assistant.service';
 import { AssistantProvider, buildAssistantProvider } from './assistant/provider';
 import { DigestService } from './insights/digest.service';
@@ -166,6 +168,7 @@ export class AppModule implements NestModule {
         MetaController,
         PushController,
         InsightsController,
+        MessagingController,
         InternalController,
       ],
       providers: [
@@ -211,6 +214,7 @@ export class AppModule implements NestModule {
         MetaService,
         PushService,
         InsightsService,
+        MessagingService,
         AssistantService,
         DigestService,
         {

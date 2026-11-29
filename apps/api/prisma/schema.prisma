@@ -84,6 +84,8 @@ enum LeadChannel {
   GOOGLE_SHEETS
   WEBSITE
   WHATSAPP
+  MESSENGER
+  INSTAGRAM
   CALL
   REFERRAL
   EVENT
@@ -627,23 +629,25 @@ model PipelineStage {
 
 /// Identity of a prospective student within an organization (D-004).
 model Person {
-  id             String    @id @default(uuid()) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
-  fullName       String    @map("full_name")
-  phoneE164      String?   @map("phone_e164")
-  phoneRaw       String?   @map("phone_raw")
-  email          String?
-  city           String?
-  language       String?
-  doNotContact   Boolean   @default(false) @map("do_not_contact")
-  doNotContactAt DateTime? @map("do_not_contact_at") @db.Timestamptz(3)
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  fullName        String    @map("full_name")
+  phoneE164       String?   @map("phone_e164")
+  phoneRaw        String?   @map("phone_raw")
+  email           String?
+  city            String?
+  language        String?
+  doNotContact    Boolean   @default(false) @map("do_not_contact")
+  doNotContactAt  DateTime? @map("do_not_contact_at") @db.Timestamptz(3)
+  /// Reachable only in a Messenger / Instagram chat so far (A-054): allowed without phone or e-mail.
+  reachableByChat Boolean   @default(false) @map("reachable_by_chat")
   /// Normalized, order-independent name used for duplicate suggestions.
-  nameKey        String?   @map("name_key")
+  nameKey         String?   @map("name_key")
   /// Set when this person was merged into another; the row is kept for history and matching.
-  mergedIntoId   String?   @map("merged_into_id") @db.Uuid
-  mergedAt       DateTime? @map("merged_at") @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mergedIntoId    String?   @map("merged_into_id") @db.Uuid
+  mergedAt        DateTime? @map("merged_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   leads        Lead[]
@@ -1223,6 +1227,8 @@ enum ActivityType {
   WHATSAPP
   EMAIL
   SMS
+  MESSENGER
+  INSTAGRAM
 }
 
 enum ActivityDirection {
@@ -2259,4 +2265,98 @@ model AssistantQuestion {
   @@index([organizationId, createdAt])
   @@index([organizationId, userId, createdAt])
   @@map("assistant_questions")
+}
+
+// ------------------------------------------------------------------ Chat leads (A-054)
+
+/// A connected chat channel of a brand: WhatsApp Business number, Facebook page (Messenger) or Instagram account.
+model MessagingChannel {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  brandId        String    @map("brand_id") @db.Uuid
+  kind           String
+  /// WhatsApp phone number id, Facebook page id or Instagram account id.
+  externalId     String    @map("external_id")
+  displayName    String    @map("display_name")
+  sourceId       String    @map("source_id") @db.Uuid
+  /// WhatsApp Business Account id (WhatsApp only), for the webhook subscription.
+  wabaId         String?   @map("waba_id")
+  tokenSealed    String    @map("token_sealed")
+  status         String    @default("ACTIVE")
+  lastMessageAt  DateTime? @map("last_message_at") @db.Timestamptz(3)
+  lastError      String?   @map("last_error")
+  lastErrorAt    DateTime? @map("last_error_at") @db.Timestamptz(3)
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([kind, externalId])
+  @@unique([organizationId, id])
+  @@index([organizationId, brandId])
+  @@map("messaging_channels")
+}
+
+/// One person's chat with a channel. OPEN = in the Messages inbox, LEAD = linked to a lead, DISMISSED = not a lead.
+model Conversation {
+  id                String    @id @default(uuid()) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  brandId           String    @map("brand_id") @db.Uuid
+  channelId         String    @map("channel_id") @db.Uuid
+  /// WhatsApp number (wa_id), Messenger PSID or Instagram IGSID.
+  contactExternalId String    @map("contact_external_id")
+  contactName       String?   @map("contact_name")
+  contactPhone      String?   @map("contact_phone")
+  leadId            String?   @map("lead_id") @db.Uuid
+  status            String    @default("OPEN")
+  qualification     Json?
+  referral          Json?
+  firstMessageAt    DateTime  @map("first_message_at") @db.Timestamptz(3)
+  lastMessageAt     DateTime  @map("last_message_at") @db.Timestamptz(3)
+  lastInboundAt     DateTime? @map("last_inbound_at") @db.Timestamptz(3)
+  convertedById     String?   @map("converted_by_id") @db.Uuid
+  convertedAt       DateTime? @map("converted_at") @db.Timestamptz(3)
+  dismissedById     String?   @map("dismissed_by_id") @db.Uuid
+  dismissedAt       DateTime? @map("dismissed_at") @db.Timestamptz(3)
+  dismissReason     String?   @map("dismiss_reason")
+  createdAt         DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([channelId, contactExternalId])
+  @@unique([organizationId, id])
+  @@index([organizationId, brandId, status, lastMessageAt])
+  @@index([organizationId, leadId])
+  @@map("conversations")
+}
+
+/// Append-only chat messages (in and out).
+model ConversationMessage {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  direction      String
+  externalId     String?  @map("external_id")
+  kind           String   @default("TEXT")
+  text           String?
+  sentById       String?  @map("sent_by_id") @db.Uuid
+  status         String
+  error          String?
+  occurredAt     DateTime @map("occurred_at") @db.Timestamptz(3)
+  createdAt      DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@unique([conversationId, externalId])
+  @@index([organizationId, conversationId, occurredAt])
+  @@map("conversation_messages")
+}
+
+/// Per-brand chat qualification rules (A-054): keywords and whether qualified chats become leads by themselves.
+model MessagingSettings {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  brandId        String   @unique @map("brand_id") @db.Uuid
+  autoQualify    Boolean  @default(true) @map("auto_qualify")
+  keywords       String[] @default([])
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("messaging_settings")
 }

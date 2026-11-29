@@ -11,6 +11,7 @@ import { Db, Tx } from '../db/db.service';
 import { JobsService } from '../jobs/jobs.service';
 import { IntakeService } from './intake.service';
 import { MetaClient, metaToLead, validMetaSignature } from './meta';
+import type { MessagingService } from '../messaging/messaging.service';
 
 export const SECRET_BOX = Symbol('SECRET_BOX');
 /** Development/test only: the sandbox signs webhooks with this when META_APP_SECRET is not set. */
@@ -40,6 +41,23 @@ export class MetaService {
     @Optional() @Inject(SECRET_BOX) private readonly box: SecretBox | null,
   ) {
     this.jobs.register('meta.lead', (j) => this.fetchLeadJob(j.organizationId!, j.payload));
+  }
+
+  /** Chat messages arrive on the same webhook (A-054); set by MessagingService to avoid a module cycle. */
+  private chat: MessagingService | null = null;
+  attachChat(chat: MessagingService) {
+    this.chat = chat;
+  }
+
+  /** Webhook fields for a page: Lead Ads, plus Messenger when the same page is a chat channel (A-054). */
+  private async pageFields(pageId: string) {
+    const messenger = await this.db.system((tx) =>
+      tx.messagingChannel.findUnique({
+        where: { kind_externalId: { kind: 'MESSENGER', externalId: pageId } },
+        select: { id: true },
+      }),
+    );
+    return messenger ? ['leadgen', 'messages', 'messaging_referrals'] : ['leadgen'];
   }
 
   private get appSecret() {
@@ -96,7 +114,11 @@ export class MetaService {
     const now = this.clock.now();
     // Subscribe first: a wrong token or page fails here, before anything is stored.
     try {
-      await client.subscribePage(input.pageId, input.accessToken);
+      await client.subscribePage(
+        input.pageId,
+        input.accessToken,
+        await this.pageFields(input.pageId),
+      );
     } catch (e) {
       throw badRequest(
         'META_SUBSCRIBE_FAILED',
@@ -146,7 +168,11 @@ export class MetaService {
     if (input.accessToken) {
       const { client, box } = this.requireReady();
       try {
-        await client.subscribePage(before.pageId, input.accessToken);
+        await client.subscribePage(
+          before.pageId,
+          input.accessToken,
+          await this.pageFields(before.pageId),
+        );
       } catch (e) {
         throw badRequest(
           'META_SUBSCRIBE_FAILED',
@@ -241,7 +267,8 @@ export class MetaService {
       );
       queued++;
     }
-    return { received: changes.length, queued };
+    const chats = this.chat ? await this.chat.enqueue(body) : 0;
+    return { received: changes.length, queued, ...(chats ? { chats } : {}) };
   }
 
   // -------------------------------------------------------------------- job

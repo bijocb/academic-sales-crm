@@ -23,6 +23,7 @@ import { MarkLost, RecoveryPanel } from '@/components/recovery-panel';
 import { AdmissionPanel } from '@/components/admission-panel';
 import { AiPanel } from '@/components/ai-panel';
 import { QuickMessages } from '@/components/quick-messages';
+import { LeadChats } from '@/components/conversation';
 import { QualificationCard, QuotationsCard, StagePanel } from '@/components/pipeline-panel';
 
 const TYPE_TONE: Record<string, 'blue' | 'slate' | 'amber' | 'green'> = {
@@ -40,6 +41,8 @@ const TYPE_TONE: Record<string, 'blue' | 'slate' | 'amber' | 'green'> = {
   LEAD_ON_HOLD: 'amber',
   CALL: 'blue',
   WHATSAPP: 'green',
+  MESSENGER: 'blue',
+  INSTAGRAM: 'blue',
   EMAIL: 'blue',
   OPTED_OUT: 'amber',
   APPOINTMENT_SCHEDULED: 'blue',
@@ -317,6 +320,7 @@ export default function LeadPage({ params }: { params: Promise<{ id: string }> }
             brandId={l.brandId}
             onChanged={changed}
           />
+          {l.status !== 'MERGED' && <LeadChats leadId={l.id} onChanged={changed} />}
           {l.canEdit && !['MERGED', 'CLOSED_LOST'].includes(l.status) && (
             <QuickMessages leadId={l.id} onChanged={changed} />
           )}

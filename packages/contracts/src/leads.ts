@@ -6,6 +6,8 @@ export const LEAD_CHANNELS = [
   'GOOGLE_SHEETS',
   'WEBSITE',
   'WHATSAPP',
+  'MESSENGER',
+  'INSTAGRAM',
   'CALL',
   'REFERRAL',
   'EVENT',

@@ -230,3 +230,14 @@ erDiagram
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `assistant_settings`  | one row per organization: `enabled` (default off), `brief_enabled`, `monthly_question_limit`; RLS                                          |
 | `assistant_questions` | **Append-only** questions and weekly briefs: user, kind QUESTION/BRIEF, question, answer, status, tools used, provider, model, tokens; RLS |
+
+## Chat leads (A-054)
+
+| Table / value                        | Notes                                                                                                                                                                                                          |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `messaging_channels`                 | brand, kind WHATSAPP / MESSENGER / INSTAGRAM, external id (unique per kind), WABA id, display name, lead source, `token_sealed` (AES-256-GCM), status, last message / error; RLS                               |
+| `conversations`                      | channel + sender (unique), name, WhatsApp phone, lead (status LEAD ⇔ lead set), status OPEN / LEAD / DISMISSED, qualification, ad referral, first / last / last inbound message, converted / dismissed by; RLS |
+| `conversation_messages`              | **Append-only**: direction IN / OUT, Meta message id (unique per conversation), text, kind, sender, status RECEIVED / SENT / FAILED, error; RLS                                                                |
+| `messaging_settings`                 | per brand: `auto_qualify`, `keywords[]`; RLS                                                                                                                                                                   |
+| `persons.reachable_by_chat`          | true for a Messenger / Instagram person without phone or e-mail; `persons_contact_chk` allows it                                                                                                               |
+| `LeadChannel`, `ActivityType` values | + MESSENGER, INSTAGRAM; every brand gets "Facebook Messenger" and "Instagram DM" sources                                                                                                                       |

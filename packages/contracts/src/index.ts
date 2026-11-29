@@ -14,3 +14,4 @@ export { z } from 'zod';
 export * from './ai';
 export * from './meta';
 export * from './assistant';
+export * from './messaging';

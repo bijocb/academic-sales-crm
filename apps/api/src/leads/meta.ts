@@ -18,12 +18,29 @@ export interface MetaLead {
 export const META_LEAD_FIELDS =
   'id,created_time,field_data,ad_id,adset_id,campaign_id,campaign_name,form_id,platform,is_organic';
 
-/** Graph API access. The real client in production; a labelled sandbox in development and tests (A-047). */
+/** A chat channel as the Graph API needs it (A-054). */
+export interface ChatChannelRef {
+  kind: 'WHATSAPP' | 'MESSENGER' | 'INSTAGRAM';
+  /** WhatsApp phone number id, page id or Instagram account id. */
+  externalId: string;
+  wabaId?: string | null;
+}
+
+/** Graph API access. The real client in production; a labelled sandbox in development and tests (A-047, A-054). */
 export abstract class MetaClient {
   abstract readonly name: 'graph' | 'sandbox';
   abstract fetchLead(leadgenId: string, pageToken: string): Promise<MetaLead>;
-  /** Subscribes the page to the app's `leadgen` webhook. */
-  abstract subscribePage(pageId: string, pageToken: string): Promise<void>;
+  /**
+   * Subscribes the page to the app's webhook fields. Meta keeps one field list per app and page, so callers pass
+   * every field the page needs (Lead Ads and Messenger together).
+   */
+  abstract subscribePage(pageId: string, pageToken: string, fields?: string[]): Promise<void>;
+  /** Subscribes the app to a chat channel's messages (WABA for WhatsApp, page or Instagram account). */
+  abstract subscribeChat(c: ChatChannelRef, token: string, extraFields?: string[]): Promise<void>;
+  /** Sends a free-text reply (inside Meta's 24-hour window). Returns Meta's message id. */
+  abstract sendText(c: ChatChannelRef, token: string, to: string, text: string): Promise<string>;
+  /** Display name of a Messenger / Instagram user; null when Meta does not share it. */
+  abstract profileName(c: ChatChannelRef, token: string, userId: string): Promise<string | null>;
 }
 
 export class GraphMetaClient extends MetaClient {
@@ -45,6 +62,7 @@ export class GraphMetaClient extends MetaClient {
     path: string,
     token: string,
     params: Record<string, string> = {},
+    json?: unknown,
   ) {
     const q = new URLSearchParams({
       ...params,
@@ -53,6 +71,9 @@ export class GraphMetaClient extends MetaClient {
     });
     const res = await fetch(`https://graph.facebook.com/${this.version}/${path}?${q}`, {
       method,
+      ...(json !== undefined
+        ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) }
+        : {}),
       signal: AbortSignal.timeout(15_000),
     });
     const body = (await res.json().catch(() => ({}))) as {
@@ -72,10 +93,70 @@ export class GraphMetaClient extends MetaClient {
     })) as unknown as MetaLead;
   }
 
-  async subscribePage(pageId: string, pageToken: string) {
+  async subscribePage(pageId: string, pageToken: string, fields: string[] = ['leadgen']) {
     await this.call('POST', `${pageId}/subscribed_apps`, pageToken, {
-      subscribed_fields: 'leadgen',
+      subscribed_fields: fields.join(','),
     });
+  }
+
+  async subscribeChat(c: ChatChannelRef, token: string, extraFields: string[] = []) {
+    if (c.kind === 'WHATSAPP') {
+      if (!c.wabaId || !/^\d+$/.test(c.wabaId))
+        throw new Error('Invalid WhatsApp Business Account id');
+      await this.call('POST', `${c.wabaId}/subscribed_apps`, token);
+      return;
+    }
+    if (!/^\d+$/.test(c.externalId)) throw new Error('Invalid id');
+    const fields =
+      c.kind === 'MESSENGER' ? ['messages', 'messaging_referrals', ...extraFields] : ['messages'];
+    await this.call('POST', `${c.externalId}/subscribed_apps`, token, {
+      subscribed_fields: [...new Set(fields)].join(','),
+    });
+  }
+
+  async sendText(c: ChatChannelRef, token: string, to: string, text: string) {
+    if (c.kind === 'WHATSAPP') {
+      const r = (await this.call(
+        'POST',
+        `${c.externalId}/messages`,
+        token,
+        {},
+        {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to,
+          type: 'text',
+          text: { preview_url: false, body: text },
+        },
+      )) as { messages?: Array<{ id?: string }> };
+      return r.messages?.[0]?.id ?? '';
+    }
+    // Messenger and Instagram: the page token sends as the page (`me`).
+    const r = (await this.call(
+      'POST',
+      'me/messages',
+      token,
+      {},
+      {
+        recipient: { id: to },
+        messaging_type: 'RESPONSE',
+        message: { text },
+      },
+    )) as { message_id?: string };
+    return r.message_id ?? '';
+  }
+
+  async profileName(c: ChatChannelRef, token: string, userId: string) {
+    if (c.kind === 'WHATSAPP' || !/^\d+$/.test(userId)) return null;
+    try {
+      const r = (await this.call('GET', userId, token, {
+        fields: c.kind === 'MESSENGER' ? 'first_name,last_name' : 'name,username',
+      })) as { first_name?: string; last_name?: string; name?: string; username?: string };
+      const n = [r.first_name, r.last_name].filter(Boolean).join(' ') || r.name || r.username;
+      return n?.trim() || null;
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -101,10 +182,41 @@ export class SandboxMetaClient extends MetaClient {
     return lead;
   }
 
-  async subscribePage(pageId: string, pageToken: string) {
+  async subscribePage(pageId: string, pageToken: string, fields: string[] = ['leadgen']) {
     if (pageToken !== 'sandbox-page-token')
       throw new Error('Graph API 190: Invalid OAuth access token (sandbox)');
     this.subscribed.add(pageId);
+    this.fields.set(pageId, fields);
+  }
+
+  // Chat (A-054)
+  readonly fields = new Map<string, string[]>();
+  readonly texts: Array<{ kind: string; from: string; to: string; text: string }> = [];
+  readonly profiles = new Map<string, string>();
+  failSend = 0;
+
+  async subscribeChat(c: ChatChannelRef, token: string, extraFields: string[] = []) {
+    if (token !== 'sandbox-page-token')
+      throw new Error('Graph API 190: Invalid OAuth access token (sandbox)');
+    const id = c.kind === 'WHATSAPP' ? c.wabaId! : c.externalId;
+    this.subscribed.add(id);
+    if (c.kind === 'MESSENGER')
+      this.fields.set(id, ['messages', 'messaging_referrals', ...extraFields]);
+  }
+
+  async sendText(c: ChatChannelRef, token: string, to: string, text: string) {
+    if (token !== 'sandbox-page-token')
+      throw new Error('Graph API 190: Invalid OAuth access token (sandbox)');
+    if (this.failSend > 0) {
+      this.failSend--;
+      throw new Error('Graph API 131047: Re-engagement message (sandbox)');
+    }
+    this.texts.push({ kind: c.kind, from: c.externalId, to, text });
+    return `sbx-${c.kind.toLowerCase()}-${this.texts.length}`;
+  }
+
+  async profileName(_c: ChatChannelRef, _token: string, userId: string) {
+    return this.profiles.get(userId) ?? null;
   }
 }
 

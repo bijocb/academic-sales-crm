@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { LEAD_CHANNELS } from '@crm/contracts';
 import { BrandPicker } from '@/components/brand-picker';
+import { ChatChannels } from '@/components/chat-channels';
 import {
   Badge,
   Button,
@@ -43,6 +44,7 @@ export default function LeadSourcesPage() {
           <Campaigns brandId={brandId} canEdit={can('campaign.manage')} />
           {can('integration.manage') && <Keys brandId={brandId} />}
           {can('integration.manage') && <MetaConnections brandId={brandId} />}
+          {can('integration.manage') && <ChatChannels brandId={brandId} />}
         </div>
       )}
     </>

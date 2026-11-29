@@ -26,6 +26,11 @@ const NAV: NavItem[] = [
     show: (s) => !s.me.user.isPlatformAdmin && (s.can('lead.read') || s.can('lead.read_own')),
   },
   {
+    href: '/messages',
+    label: 'Messages',
+    show: (s) => !s.me.user.isPlatformAdmin && s.can('lead.create'),
+  },
+  {
     href: '/appointments',
     label: 'Appointments',
     show: (s) => !s.me.user.isPlatformAdmin && (s.can('lead.read') || s.can('lead.read_own')),

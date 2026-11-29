@@ -28,6 +28,11 @@ export interface IngestOrigin {
   /** true: invalid input is stored in the exception queue. false: just report the errors. */
   exceptionOnInvalid: boolean;
   extra?: Record<string, unknown>;
+  /**
+   * Chat leads only (A-054): the person is reachable in a Messenger / Instagram conversation, so a lead without
+   * phone or e-mail is allowed. Every other intake path still needs one of them.
+   */
+  socialContact?: boolean;
 }
 
 export type IngestOutcome =
@@ -178,7 +183,7 @@ export class IntakeService {
 
     // 2. Validation; failures go to the exception queue (never silently dropped).
     const brand = await tx.brand.findUniqueOrThrow({ where: { id: brandId } });
-    const v = await this.validate(tx, brand, input);
+    const v = await this.validate(tx, brand, input, origin.socialContact === true);
     if ('errors' in v) {
       if (!origin.exceptionOnInvalid)
         return { outcome: 'INVALID', errors: v.errors, warnings: v.warnings };
@@ -224,6 +229,7 @@ export class IntakeService {
           email: v.email,
           city: input.city,
           language: input.language,
+          reachableByChat: origin.socialContact === true && !v.phoneE164 && !v.email,
         },
       });
     } else {
@@ -393,6 +399,7 @@ export class IntakeService {
     tx: Tx,
     brand: { id: string; country: 'IN' | 'AE' },
     input: LeadInput,
+    socialContact = false,
   ): Promise<Validated | { errors: FieldIssue[]; warnings: FieldIssue[] }> {
     const errors: FieldIssue[] = [];
     const warnings: FieldIssue[] = [];
@@ -402,7 +409,7 @@ export class IntakeService {
     const email = normalizeEmail(input.email);
     if (phone.issue) errors.push(phone.issue);
     if (email.issue) errors.push(email.issue);
-    if (!input.phone?.trim() && !input.email?.trim())
+    if (!socialContact && !input.phone?.trim() && !input.email?.trim())
       errors.push({ field: 'phone', message: 'A phone number or email address is required' });
     const receivedAt = input.receivedAt ? new Date(input.receivedAt) : this.clock.now();
     if (receivedAt.getTime() > this.clock.now().getTime() + 5 * 60_000)

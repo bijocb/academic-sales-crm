@@ -139,6 +139,13 @@ Changes from SRS Appendix A: the three separate worker apps become one worker en
   scoped report aggregates run as the asking user), `AssistantService` (settings, limits, append-only question log,
   brief). See `docs/plans/AI-MANAGEMENT.md`.
 
+## 5h. Chat leads (A-054)
+
+- `apps/api/src/messaging/`: `webhook.ts` (pure parser for WhatsApp, Messenger, Instagram payloads), `qualify.ts`
+  (pure rules), `MessagingService` (channels, `meta.message` job, conversion through `IntakeService`, inbox,
+  replies through `MetaClient.sendText`). The Meta webhook (`MetaService.receive`) hands chat payloads to it.
+  See `docs/plans/CHAT-LEADS.md`.
+
 ## 6. Allocation
 
 Filter → rank → pick → record:

@@ -332,7 +332,14 @@ export class LeadsService {
         })),
         ...activities.map((a) => {
           const m = messages.get(a.id);
-          const label = { CALL: 'call', WHATSAPP: 'WhatsApp', EMAIL: 'email', SMS: 'SMS' }[a.type];
+          const label = {
+            CALL: 'call',
+            WHATSAPP: 'WhatsApp',
+            EMAIL: 'email',
+            SMS: 'SMS',
+            MESSENGER: 'Messenger message',
+            INSTAGRAM: 'Instagram message',
+          }[a.type];
           const parts = [
             `${a.direction === 'INBOUND' ? 'Inbound' : 'Outbound'} ${label}`,
             a.outcome ? a.outcome.replace(/_/g, ' ').toLowerCase() : null,
@@ -435,7 +442,7 @@ export class LeadsService {
         throw badRequest('VALIDATION_ERROR', 'Profile could not be updated', issues);
       const nextPhone = data.phoneE164 !== undefined ? data.phoneE164 : person.phoneE164;
       const nextEmail = data.email !== undefined ? data.email : person.email;
-      if (!nextPhone && !nextEmail)
+      if (!nextPhone && !nextEmail && !person.reachableByChat)
         throw badRequest('CONTACT_REQUIRED', 'Keep at least a phone number or an email address');
 
       if (input.courseId !== undefined) {

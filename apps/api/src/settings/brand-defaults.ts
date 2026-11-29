@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import {
+  DEFAULT_CHAT_KEYWORDS,
   DEFAULT_DOCUMENT_TYPES,
   DEFAULT_LOSS_REASONS,
   DEFAULT_PIPELINE,
@@ -82,6 +83,23 @@ export async function ensureBrandDefaults(
     });
     created.push('google_sheets_source');
   }
+  // Added with chat leads (A-054): Messenger and Instagram sources and the qualification keywords.
+  for (const [name, channel] of [
+    ['Facebook Messenger', 'MESSENGER'],
+    ['Instagram DM', 'INSTAGRAM'],
+  ] as const)
+    if (!(await tx.leadSource.findFirst({ where: { brandId, channel } }))) {
+      await tx.leadSource.create({
+        data: { organizationId, brandId, name, channel, isPaid: false },
+      });
+      created.push(`${channel.toLowerCase()}_source`);
+    }
+  if (!(await tx.messagingSettings.findUnique({ where: { brandId } }))) {
+    await tx.messagingSettings.create({
+      data: { organizationId, brandId, keywords: [...DEFAULT_CHAT_KEYWORDS] },
+    });
+    created.push('messaging_settings');
+  }
   if ((await tx.lossReason.count({ where: { brandId } })) === 0) {
     await tx.lossReason.createMany({
       data: DEFAULT_LOSS_REASONS.map((r, i) => ({
@@ -133,6 +151,8 @@ export const DEFAULT_LEAD_SOURCES = [
   { name: 'Meta Ads', channel: 'META_ADS' as const, isPaid: true },
   { name: 'Google Sheets', channel: 'GOOGLE_SHEETS' as const, isPaid: false },
   { name: 'WhatsApp', channel: 'WHATSAPP' as const, isPaid: false },
+  { name: 'Facebook Messenger', channel: 'MESSENGER' as const, isPaid: false },
+  { name: 'Instagram DM', channel: 'INSTAGRAM' as const, isPaid: false },
   { name: 'Walk-in / Phone call', channel: 'CALL' as const, isPaid: false },
   { name: 'Referral', channel: 'REFERRAL' as const, isPaid: false },
   { name: 'Events', channel: 'EVENT' as const, isPaid: false },

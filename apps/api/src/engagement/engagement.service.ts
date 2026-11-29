@@ -1,3 +1,4 @@
+import { STOP_WORDS } from '../common/stop-words';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { MessageStatus, MessageTemplate } from '@prisma/client';
 import {
@@ -48,7 +49,6 @@ const RANK: Record<MessageStatus, number> = {
   READ: 3,
   FAILED: -1,
 };
-const STOP_WORDS = /^\s*(stop|unsubscribe|opt[\s-]?out|stop all)\s*$/i;
 const WORKABLE = ['OPEN', 'ON_HOLD', 'IN_RECOVERY'];
 
 /** Calls, WhatsApp, email and contact preferences (FR-010). See docs/plans/PHASE-08.md. */
@@ -701,7 +701,8 @@ export class EngagementService implements OnModuleInit {
     });
   }
 
-  private async setDnc(
+  /** Sets or clears do-not-contact (also used by chat leads, A-054). */
+  async setDnc(
     tx: Tx,
     personId: string,
     leadId: string | null,

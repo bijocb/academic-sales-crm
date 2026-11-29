@@ -4,6 +4,8 @@ export const CHANNEL_LABEL: Record<string, string> = {
   GOOGLE_SHEETS: 'Google Sheets',
   WEBSITE: 'Website',
   WHATSAPP: 'WhatsApp',
+  MESSENGER: 'Facebook Messenger',
+  INSTAGRAM: 'Instagram DM',
   CALL: 'Call / walk-in',
   REFERRAL: 'Referral',
   EVENT: 'Event',

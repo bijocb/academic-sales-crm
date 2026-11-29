@@ -49,6 +49,7 @@ test.describe('signed-in screens', () => {
     ['/reports', 'reports'],
     ['/insights', 'insights'],
     ['/reports/mql', 'MQL report'],
+    ['/messages', 'messages'],
     ['/targets', 'targets'],
     ['/incentives', 'incentives'],
     ['/settings', 'settings'],
