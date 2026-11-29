@@ -49,6 +49,7 @@ const TOOL_LABEL: Record<string, string> = {
   get_breakdown: 'breakdown',
   get_insights: 'insights',
   get_targets: 'targets',
+  get_mql: 'MQL report',
 };
 const EXAMPLES = [
   'Who in my team needs help this week, and why?',

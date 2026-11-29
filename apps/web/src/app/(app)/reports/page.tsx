@@ -14,6 +14,7 @@ import {
   useLoad,
 } from '@/components/ui';
 import { Disclosure, Funnel, KpiTiles } from '@/components/report-tiles';
+import { ReportTabs } from '@/components/report-tabs';
 import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import { fmtDateTime } from '@/lib/lead-format';
@@ -95,6 +96,7 @@ export default function ReportsPage() {
           ) : undefined
         }
       />
+      <ReportTabs />
       <div className="space-y-6">
         <Card title="Filters">
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">

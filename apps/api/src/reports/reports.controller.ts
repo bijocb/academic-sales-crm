@@ -64,6 +64,15 @@ export class ReportsController {
     return this.reports.me(requireOrg(p), q);
   }
 
+  /** MQL report (A-053): MQLs, MQL rate, cost per MQL, MQL → admission, trend and breakdowns. */
+  @Get('reports/mql')
+  mql(
+    @CurrentPrincipal() p: Principal,
+    @ZQuery(ReportFilterSchema) q: z.infer<typeof ReportFilterSchema>,
+  ) {
+    return this.reports.mql(requireOrg(p), q);
+  }
+
   @Get('reports/breakdown')
   breakdown(
     @CurrentPrincipal() p: Principal,
@@ -146,6 +155,58 @@ export class ReportsController {
           r.overdueTasks,
           r.revenue.map((x) => `${x.currency} ${x.netMinor}`).join(' '),
         ]),
+      );
+    } else if (q.report === 'mql') {
+      // One section per dimension (A-053); money in minor units with its currency.
+      const m = await this.reports.mql(o, q);
+      const money = (
+        xs: Array<{ currency: string; spendMinor: bigint; perMqlMinor: bigint | null }> = [],
+      ) => [
+        xs.map((x) => `${x.currency} ${x.spendMinor}`).join(' '),
+        xs.map((x) => (x.perMqlMinor === null ? '' : `${x.currency} ${x.perMqlMinor}`)).join(' '),
+      ];
+      const rows: unknown[][] = [];
+      const add = (
+        dim: string,
+        r: {
+          label: string;
+          leadsCreated: number;
+          leadsCreatedNowMql: number;
+          mqlRatePct: number | null;
+          mqls: number;
+          admitted: number;
+          mqlToAdmissionPct: number | null;
+          cost?: Array<{ currency: string; spendMinor: bigint; perMqlMinor: bigint | null }>;
+        },
+      ) =>
+        rows.push([
+          dim,
+          r.label,
+          r.leadsCreated,
+          r.leadsCreatedNowMql,
+          r.mqlRatePct,
+          r.mqls,
+          r.admitted,
+          r.mqlToAdmissionPct,
+          ...money(r.cost),
+        ]);
+      add('total', { label: 'All', ...m.totals });
+      for (const [dim, list] of Object.entries(m.breakdowns))
+        for (const r of list as Parameters<typeof add>[1][]) add(dim, r);
+      body = csv(
+        [
+          'Dimension',
+          'Name',
+          'Leads created',
+          'Of which now MQL',
+          'MQL rate %',
+          'MQLs',
+          'MQLs with confirmed admission',
+          'MQL to admission %',
+          'Ad spend (minor)',
+          'Cost per MQL (minor)',
+        ],
+        rows,
       );
     } else {
       if (!q.metric) throw badRequest('METRIC_REQUIRED', 'Choose the metric to list');

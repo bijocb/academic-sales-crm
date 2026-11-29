@@ -1,10 +1,21 @@
 import { Injectable } from '@nestjs/common';
-import { BREAKDOWNS, DRILLDOWN_METRICS, ReportFilterSchema, z } from '@crm/contracts';
+import {
+  BREAKDOWNS,
+  DRILLDOWN_METRICS,
+  PIPELINE_STAGE_KEYS,
+  ReportFilterSchema,
+  z,
+} from '@crm/contracts';
 import { DateTime } from 'luxon';
 import type { OrgPrincipal } from '../auth/principal';
 import { Clock } from '../common/clock';
 import { forbidden, notFound } from '../common/errors';
 import { Db, Tx } from '../db/db.service';
+
+/** MQL (owner decision, A-053): a lead that first enters Qualified or any later stage by a forward move. */
+export const MQL_STAGES = PIPELINE_STAGE_KEYS.slice(PIPELINE_STAGE_KEYS.indexOf('QUALIFIED'));
+/** Up to this many days the MQL trend is daily, beyond it weekly (weeks start on Monday). */
+const DAILY_TREND_MAX_DAYS = 62;
 
 export type ReportFilter = z.infer<typeof ReportFilterSchema>;
 type Breakdown = (typeof BREAKDOWNS)[number];
@@ -1116,6 +1127,217 @@ export class ReportsService {
       fold(bySource, src.get(r.campaignId) ?? 'none', r);
     }
     return { byCampaign, bySource };
+  }
+
+  // ------------------------------------------------------------------ MQL
+  /** First MQL moment of every lead whose first entry to Qualified-or-later falls in the context's period. */
+  private async mqlRecords(tx: Tx, ctx: ReportContext) {
+    const brandFilter = ctx.scope.all ? null : ctx.scope.brandIds;
+    const rows = await tx.$queryRaw<Array<{ lead_id: string; mql_at: Date }>>`
+      SELECT lead_id, MIN(occurred_at) AS mql_at FROM lead_stage_history
+      WHERE direction = 'FORWARD' AND to_stage = ANY(${[...MQL_STAGES]}::text[])
+        AND (${brandFilter}::uuid[] IS NULL OR brand_id = ANY(${brandFilter}::uuid[]))
+      GROUP BY lead_id
+      HAVING MIN(occurred_at) >= ${ctx.start} AND MIN(occurred_at) < ${ctx.end}`;
+    const owner = await this.ownerAt(
+      tx,
+      rows.map((r) => ({ leadId: r.lead_id, at: r.mql_at })),
+    );
+    return this.build(
+      tx,
+      ctx,
+      rows.map((r) => ({ leadId: r.lead_id, at: r.mql_at })),
+      (r) => ({ id: r.leadId, at: r.at, userId: owner(r.leadId, r.at) }),
+    );
+  }
+
+  /**
+   * MQL report (A-053): MQLs by their first qualifying stage entry in the period; MQL rate over the leads created in
+   * the period (cohort, by now); MQL → admission (confirmed admission now); cost per MQL from entered ad spend; trend
+   * vs the previous period; rows per source, campaign, course, brand and executive.
+   */
+  mql(p: OrgPrincipal, f: ReportFilter) {
+    return this.db.tenant(p.organizationId, async (tx) => {
+      const ctx = { ...(await this.context(tx, p, f)), dims: new Map<string, LeadDim>() };
+      const mqls = await this.mqlRecords(tx, ctx);
+      // Previous period of the same length, same scope.
+      const days =
+        Math.round(DateTime.fromISO(f.to).diff(DateTime.fromISO(f.from), 'days').days) + 1;
+      const prevTo = DateTime.fromISO(f.from).minus({ days: 1 }).toISODate()!;
+      const prevFrom = DateTime.fromISO(prevTo)
+        .minus({ days: days - 1 })
+        .toISODate()!;
+      const prevCtx: ReportContext = {
+        ...ctx,
+        f: { ...f, from: prevFrom, to: prevTo },
+        start: DateTime.fromISO(prevFrom, { zone: ctx.tz }).startOf('day').toJSDate(),
+        end: ctx.start,
+      };
+      const previous = await this.mqlRecords(tx, prevCtx);
+
+      // Cohort: leads created in the period, and which of them have become MQL by now.
+      const b = ctx.scope.all ? {} : { brandId: { in: ctx.scope.brandIds } };
+      const users = ctx.scope.userIds ? [...ctx.scope.userIds] : null;
+      const created = await tx.lead.findMany({
+        where: {
+          ...b,
+          ...(users ? { ownerId: { in: users } } : {}),
+          createdAt: { gte: ctx.start, lt: ctx.end },
+          status: { not: 'MERGED' },
+        },
+        select: { id: true, createdAt: true, ownerId: true },
+      });
+      const leadsCreated = await this.build(
+        tx,
+        ctx,
+        created.map((l) => ({ ...l, leadId: l.id })),
+        (l) => ({ id: l.id, at: l.createdAt, userId: l.ownerId }),
+      );
+      const everMql = new Set(
+        leadsCreated.length
+          ? (
+              await tx.leadStageHistory.findMany({
+                where: {
+                  leadId: { in: leadsCreated.map((r) => r.leadId) },
+                  direction: 'FORWARD',
+                  toStage: { in: [...MQL_STAGES] },
+                },
+                select: { leadId: true },
+                distinct: ['leadId'],
+              })
+            ).map((r) => r.leadId)
+          : [],
+      );
+      const admitted = new Set(
+        mqls.length
+          ? (
+              await tx.admission.findMany({
+                where: { leadId: { in: mqls.map((r) => r.leadId) }, status: 'CONFIRMED' },
+                select: { leadId: true },
+              })
+            ).map((a) => a.leadId)
+          : [],
+      );
+      // Spend is entered per campaign for a whole brand: no cost per MQL for a team's or a person's numbers.
+      const spend = ctx.scope.userIds
+        ? { byCampaign: new Map(), bySource: new Map() }
+        : await this.spend(tx, ctx);
+      const pct = (n: number, d: number) => (d ? Math.round((1000 * n) / d) / 10 : null);
+      const costPer = (
+        s: Array<{ currency: string; amountMinor: bigint }> | undefined,
+        n: number,
+      ) =>
+        (s ?? []).map((x) => ({
+          currency: x.currency,
+          spendMinor: x.amountMinor,
+          perMqlMinor: n ? x.amountMinor / BigInt(n) : null,
+        }));
+      const figures = (m: Rec[], c: Rec[]) => {
+        const converted = m.filter((r) => admitted.has(r.leadId)).length;
+        const cohortMql = c.filter((r) => everMql.has(r.leadId)).length;
+        return {
+          leadsCreated: c.length,
+          leadsCreatedNowMql: cohortMql,
+          mqlRatePct: pct(cohortMql, c.length),
+          mqls: m.length,
+          admitted: converted,
+          mqlToAdmissionPct: pct(converted, m.length),
+        };
+      };
+
+      const totalSpend = new Map<string, bigint>();
+      for (const list of spend.byCampaign.values())
+        for (const x of list)
+          totalSpend.set(x.currency, (totalSpend.get(x.currency) ?? 0n) + x.amountMinor);
+
+      const dims: Record<Breakdown, (r: Rec) => string | null> = {
+        source: (r) => r.sourceId,
+        campaign: (r) => r.campaignId,
+        course: (r) => r.courseId,
+        brand: (r) => r.brandId,
+        executive: (r) => r.userId,
+      };
+      const breakdowns = {} as Record<Breakdown, unknown[]>;
+      for (const by of BREAKDOWNS) {
+        const key = (r: Rec) => dims[by](r) ?? 'none';
+        const keys = [...new Set([...mqls.map(key), ...leadsCreated.map(key)])];
+        const labels = await this.labels(
+          tx,
+          by,
+          keys.filter((k) => k !== 'none'),
+        );
+        breakdowns[by] = keys
+          .map((k) => {
+            const m = mqls.filter((r) => key(r) === k);
+            const s =
+              by === 'campaign'
+                ? spend.byCampaign.get(k)
+                : by === 'source'
+                  ? spend.bySource.get(k)
+                  : undefined;
+            return {
+              key: k,
+              label:
+                k === 'none'
+                  ? by === 'executive'
+                    ? 'Unassigned'
+                    : 'Not set'
+                  : (labels.get(k) ?? k),
+              ...figures(
+                m,
+                leadsCreated.filter((r) => key(r) === k),
+              ),
+              ...(s ? { cost: costPer(s, m.length) } : {}),
+            };
+          })
+          .sort((x, y) => y.mqls - x.mqls || x.label.localeCompare(y.label));
+      }
+
+      // Trend in the report's time zone: daily up to 62 days, else weekly (Monday).
+      const weekly = days > DAILY_TREND_MAX_DAYS;
+      const bucket = (d: Date) => {
+        const local = DateTime.fromJSDate(d, { zone: ctx.tz });
+        return (weekly ? local.startOf('week') : local).toISODate()!;
+      };
+      const counts = new Map<string, number>();
+      for (const r of mqls) counts.set(bucket(r.at!), (counts.get(bucket(r.at!)) ?? 0) + 1);
+      const points: Array<{ date: string; mqls: number }> = [];
+      let cur = DateTime.fromISO(f.from, { zone: ctx.tz });
+      if (weekly) cur = cur.startOf('week');
+      const last = DateTime.fromISO(f.to, { zone: ctx.tz });
+      while (cur <= last) {
+        const k = cur.toISODate()!;
+        points.push({ date: k, mqls: counts.get(k) ?? 0 });
+        cur = cur.plus(weekly ? { weeks: 1 } : { days: 1 });
+      }
+
+      return {
+        from: f.from,
+        to: f.to,
+        timezone: ctx.tz,
+        definition:
+          'MQL: a lead that enters the Qualified stage, or any later stage, for the first time (forward move). Counted once per lead, in the period of that first entry.',
+        dateBasis: {
+          mqls: 'first entry to Qualified or later',
+          mqlRate: 'leads created in the period that have become MQL by now',
+          mqlToAdmission: 'MQLs of the period with a confirmed admission now',
+          costPerMql: 'ad spend entered for the months the period touches ÷ MQLs',
+        },
+        attribution:
+          'source and campaign: first touch (original enquiry); executive: owner when the lead became MQL',
+        totals: {
+          ...figures(mqls, leadsCreated),
+          cost: [...totalSpend].map(([currency, amountMinor]) => ({
+            currency,
+            spendMinor: amountMinor,
+            perMqlMinor: mqls.length ? amountMinor / BigInt(mqls.length) : null,
+          })),
+        },
+        previous: { from: prevFrom, to: prevTo, mqls: previous.length },
+        trend: { granularity: weekly ? 'week' : 'day', points },
+        breakdowns,
+      };
+    });
   }
 
   // ------------------------------------------------------------ drill-down

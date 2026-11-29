@@ -75,3 +75,24 @@ test('dashboard: my performance with period comparison, daily trend, funnel and 
   await mine.getByText('Show as a table').click();
   await expect(mine.getByRole('columnheader', { name: 'Admissions confirmed' })).toBeVisible();
 });
+
+test('MQL report: tab from Reports, totals, trend and breakdown with CSV export', async ({
+  page,
+}) => {
+  await page.goto('/reports');
+  await page
+    .getByRole('navigation', { name: 'Report pages' })
+    .getByRole('link', { name: 'MQL' })
+    .click();
+  await expect(page).toHaveURL(/\/reports\/mql$/);
+  const totals = page.getByRole('region', { name: 'MQL totals' });
+  await expect(totals.getByText('MQL rate')).toBeVisible();
+  await expect(totals.getByText('Cost per MQL')).toBeVisible();
+  await expect(page.getByRole('img', { name: /^MQL trend: / })).toBeVisible();
+  await page.getByLabel('MQL break down by').selectOption('campaign');
+  await expect(page.getByRole('columnheader', { name: 'Campaign' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Export MQL report (CSV)' })).toHaveAttribute(
+    'href',
+    /\/api\/v1\/reports\/export\?.*report=mql/,
+  );
+});

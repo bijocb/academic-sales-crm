@@ -39,7 +39,7 @@ export const DrilldownQuerySchema = ReportFilterSchema.and(
 );
 export const ExportQuerySchema = ReportFilterSchema.and(
   z.object({
-    report: z.enum(['summary', 'breakdown', 'drilldown']),
+    report: z.enum(['summary', 'breakdown', 'drilldown', 'mql']),
     by: z.enum(BREAKDOWNS).optional(),
     metric: z.enum(DRILLDOWN_METRICS).optional(),
   }),

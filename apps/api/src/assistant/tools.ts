@@ -56,6 +56,17 @@ export const TOOL_SPECS: ToolSpec[] = [
     }),
   },
   {
+    name: 'get_mql',
+    description:
+      'MQL (marketing qualified lead) report for a date range. An MQL is a lead entering the Qualified stage or any later stage for the first time. Returns MQLs, MQL rate of the leads created, MQL to confirmed admission, cost per MQL (minor units, per currency), the trend, the previous period, and rows per source, campaign, course, brand and executive.',
+    input_schema: obj({
+      from: date,
+      to: date,
+      brandId: nullableId('Brand'),
+      teamId: nullableId('Team'),
+    }),
+  },
+  {
     name: 'get_insights',
     description:
       'Rule-based insights comparing a period with the previous period of the same length: drops in first response, contact rate and admissions, executives needing support, costly sources, targets behind pace, old open leads. Each has evidence and a suggested action. Dates default to the last 7 days.',
@@ -87,6 +98,7 @@ const ARGS = {
   list_scope: z.object({}),
   get_summary: Range,
   get_breakdown: z.intersection(Range, z.object({ by: z.enum(BREAKDOWNS) })),
+  get_mql: Range,
   get_insights: z.object({
     from: isoDate.nullable(),
     to: isoDate.nullable(),
@@ -143,6 +155,21 @@ export class AssistantTools {
           by: a.by,
           rows: b.rows.slice(0, MAX_ROWS),
           ...(b.rows.length > MAX_ROWS ? { truncatedRows: b.rows.length - MAX_ROWS } : {}),
+        };
+      }
+      case 'get_mql': {
+        const m = await this.reports.mql(p, {
+          from: a.from!,
+          to: a.to!,
+          brandId: opt(a.brandId),
+          teamId: opt(a.teamId),
+          mine: 'false',
+        });
+        return {
+          ...m,
+          breakdowns: Object.fromEntries(
+            Object.entries(m.breakdowns).map(([k, rows]) => [k, rows.slice(0, 20)]),
+          ),
         };
       }
       case 'get_insights':
