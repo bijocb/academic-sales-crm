@@ -146,6 +146,14 @@ Changes from SRS Appendix A: the three separate worker apps become one worker en
   replies through `MetaClient.sendText`). The Meta webhook (`MetaService.receive`) hands chat payloads to it.
   See `docs/plans/CHAT-LEADS.md`.
 
+## 5i. Calls: recording and AI analysis (A-055)
+
+- `apps/api/src/calls/`: `CallsService` (dial, provider webhooks, `call.ended` / `call.recording` / `call.analyze`
+  jobs, playback, apply, retention on each scheduler tick, coaching report), `RecordingStorage` (S3-compatible or
+  in-memory sandbox), `SpeechToText` (sandbox until a provider is chosen), `CallAnalyzer` (Claude structured output
+  or sandbox). `TelephonyProvider` (engagement/providers.ts) gained routing, signed events and recording download.
+  See `docs/plans/CALL-RECORDING.md`.
+
 ## 6. Allocation
 
 Filter → rank → pick → record:

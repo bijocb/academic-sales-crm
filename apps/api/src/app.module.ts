@@ -82,6 +82,11 @@ import { PushService } from './push/push.service';
 import { MetaService, SECRET_BOX } from './leads/meta.service';
 import { StatusService } from './jobs/status.service';
 import { AiService } from './ai/ai.service';
+import { buildCallAnalyzer, CallAnalyzer } from './calls/analyzer';
+import { CallsController } from './calls/calls.controller';
+import { CallsService } from './calls/calls.service';
+import { buildRecordingStorage, RecordingStorage } from './calls/storage';
+import { buildSpeechToText, SpeechToText } from './calls/stt';
 import { MessagingController } from './messaging/messaging.controller';
 import { MessagingService } from './messaging/messaging.service';
 import { AssistantService } from './assistant/assistant.service';
@@ -169,6 +174,7 @@ export class AppModule implements NestModule {
         PushController,
         InsightsController,
         MessagingController,
+        CallsController,
         InternalController,
       ],
       providers: [
@@ -215,6 +221,23 @@ export class AppModule implements NestModule {
         PushService,
         InsightsService,
         MessagingService,
+        CallsService,
+        {
+          provide: RecordingStorage,
+          useFactory: (c: AppConfig) => buildRecordingStorage(c),
+          inject: [APP_CONFIG],
+        },
+        {
+          provide: SpeechToText,
+          useFactory: (c: AppConfig) => buildSpeechToText(c.NODE_ENV),
+          inject: [APP_CONFIG],
+        },
+        {
+          provide: CallAnalyzer,
+          useFactory: (c: AppConfig) =>
+            buildCallAnalyzer(c.NODE_ENV, c.ANTHROPIC_API_KEY, c.ASSISTANT_PROVIDER),
+          inject: [APP_CONFIG],
+        },
         AssistantService,
         DigestService,
         {

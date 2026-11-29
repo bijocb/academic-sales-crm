@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import type { Target } from '@prisma/client';
 import type { OrgPrincipal } from '../auth/principal';
+import { CallsService } from '../calls/calls.service';
 import { Clock } from '../common/clock';
 import { forbidden } from '../common/errors';
 import { Db } from '../db/db.service';
@@ -45,6 +46,7 @@ export class InsightsService {
     private readonly clock: Clock,
     private readonly reports: ReportsService,
     private readonly targets: TargetsService,
+    @Optional() private readonly calls?: CallsService,
   ) {}
 
   /** Today's date in the brand's (else the organization's) time zone. */
@@ -86,6 +88,9 @@ export class InsightsService {
         admissions: { confirmed: r.admissions.confirmed },
         spend: 'spend' in r ? r.spend : undefined,
       }));
+    const quality = this.calls
+      ? await this.calls.qualityReport(p, { ...base, from, to }).catch(() => null)
+      : null;
     const insights: Insight[] = computeInsights({
       current: cur.metrics,
       previous: prev.metrics,
@@ -95,6 +100,7 @@ export class InsightsService {
         { kind: 'campaign', current: src(cur.campaigns), previous: src(prev.campaigns) },
       ],
       targets,
+      callQuality: quality?.executives ?? [],
     });
     return {
       period: { from, to },

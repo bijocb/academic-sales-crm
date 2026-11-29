@@ -2360,3 +2360,105 @@ model MessagingSettings {
 
   @@map("messaging_settings")
 }
+
+// ------------------------------------------------------------------ Call recording and analysis (A-055)
+
+/// Per-brand call recording, analysis and telephony routing. Recording and analysis are off by default.
+model TelephonySettings {
+  id               String   @id @default(uuid()) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  brandId          String   @unique @map("brand_id") @db.Uuid
+  recordingEnabled Boolean  @default(false) @map("recording_enabled")
+  consentText      String   @map("consent_text")
+  analysisEnabled  Boolean  @default(false) @map("analysis_enabled")
+  retentionDays    Int      @default(365) @map("retention_days")
+  /// Provider numbers (E.164) that students call; they decide the brand of an incoming call.
+  inboundNumbers   String[] @default([]) @map("inbound_numbers")
+  /// Who answers an incoming call from an unknown number (E.164); null = provider default.
+  fallbackNumber   String?  @map("fallback_number")
+  /// Call script criteria [{ key, label }] the AI scores calls against.
+  qualityRubric    Json     @map("quality_rubric")
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("telephony_settings")
+}
+
+/// A call placed or routed through the telephony provider, until (and after) it ends.
+model CallSession {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  brandId        String    @map("brand_id") @db.Uuid
+  leadId         String?   @map("lead_id") @db.Uuid
+  userId         String?   @map("user_id") @db.Uuid
+  direction      String
+  provider       String
+  /// Our reference sent to the provider (outgoing) or the provider's call id (incoming).
+  clientRef      String    @map("client_ref")
+  providerRef    String?   @map("provider_ref")
+  customerPhone  String?   @map("customer_phone")
+  status         String    @default("STARTED")
+  activityId     String?   @unique @map("activity_id") @db.Uuid
+  startedAt      DateTime  @map("started_at") @db.Timestamptz(3)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  createdAt      DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([provider, clientRef])
+  @@index([organizationId, leadId])
+  @@map("call_sessions")
+}
+
+/// The stored audio of one call activity. Audio is deleted after the retention period; the row stays.
+model CallRecording {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  brandId          String    @map("brand_id") @db.Uuid
+  leadId           String    @map("lead_id") @db.Uuid
+  activityId       String    @unique @map("activity_id") @db.Uuid
+  storageKey       String?   @map("storage_key")
+  contentType      String    @map("content_type")
+  sizeBytes        Int       @map("size_bytes")
+  durationSec      Int?      @map("duration_sec")
+  consentAnnounced Boolean   @map("consent_announced")
+  recordedAt       DateTime  @map("recorded_at") @db.Timestamptz(3)
+  deleteAfter      DateTime  @map("delete_after") @db.Timestamptz(3)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, deleteAfter])
+  @@map("call_recordings")
+}
+
+/// AI analysis of a recorded call: transcript, summary, suggestions, quality score.
+model CallAnalysis {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  brandId        String    @map("brand_id") @db.Uuid
+  leadId         String    @map("lead_id") @db.Uuid
+  activityId     String    @unique @map("activity_id") @db.Uuid
+  /// The executive on the call (credited in the coaching report).
+  userId         String?   @map("user_id") @db.Uuid
+  status         String    @default("PENDING")
+  language       String?
+  transcript     String?
+  summary        String?
+  nextStep       String?   @map("next_step")
+  suggestions    Json?
+  quality        Json?
+  qualityScore   Int?      @map("quality_score")
+  sttProvider    String?   @map("stt_provider")
+  model          String?
+  inputTokens    Int       @default(0) @map("input_tokens")
+  outputTokens   Int       @default(0) @map("output_tokens")
+  error          String?
+  appliedAt      DateTime? @map("applied_at") @db.Timestamptz(3)
+  appliedById    String?   @map("applied_by_id") @db.Uuid
+  callAt         DateTime  @map("call_at") @db.Timestamptz(3)
+  createdAt      DateTime  @map("created_at") @db.Timestamptz(3)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  @@index([organizationId, brandId, callAt])
+  @@index([organizationId, userId, callAt])
+  @@map("call_analyses")
+}

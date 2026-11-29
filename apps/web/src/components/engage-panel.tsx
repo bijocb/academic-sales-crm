@@ -84,7 +84,7 @@ export function EngagePanel({
   const appts = useLoad(() => api<AppointmentRow[]>(`/leads/${leadId}/appointments`), [leadId]);
   const [panel, setPanel] = useState<Panel>(null);
   const { busy, error, run } = useAction();
-  const [dialRef, setDialRef] = useState<string | null>(null);
+  const [dialing, setDialing] = useState<string | null>(null);
   const done = async () => {
     setPanel(null);
     await appts.reload();
@@ -119,11 +119,16 @@ export function EngagePanel({
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  const r = await api<{ providerRef: string }>(`/leads/${leadId}/calls/dial`, {
-                    method: 'POST',
-                  });
-                  setDialRef(r.providerRef);
-                  setPanel('call');
+                  const r = await api<{ providerRef: string; recording: boolean }>(
+                    `/leads/${leadId}/calls/dial`,
+                    { method: 'POST' },
+                  );
+                  // The provider rings this executive's phone first; the call is logged automatically
+                  // when it ends (A-055), so there is nothing to log by hand.
+                  setDialing(
+                    `Calling your phone now — answer it to be connected. The call is logged automatically${r.recording ? ' and recorded (the student hears the recording announcement)' : ''}.`,
+                  );
+                  setPanel(null);
                 })
               }
             >
@@ -169,7 +174,12 @@ export function EngagePanel({
       )}
       <div className="mt-3">
         <ErrorText error={error} />
-        {panel === 'call' && <LogCall leadId={leadId} providerRef={dialRef} onDone={done} />}
+        {dialing && (
+          <p className="mt-3 rounded-md bg-green-50 p-3 text-sm text-green-800" role="status">
+            {dialing}
+          </p>
+        )}
+        {panel === 'call' && <LogCall leadId={leadId} providerRef={null} onDone={done} />}
         {panel === 'whatsapp' && (
           <SendMessage
             leadId={leadId}

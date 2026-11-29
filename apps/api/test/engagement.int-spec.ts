@@ -404,6 +404,11 @@ describe('Sales engagement', () => {
 
   it('click-to-call returns a provider reference (sandbox)', async () => {
     const lead = await newLead();
+    // The provider rings the executive's own phone first (A-055).
+    expect((await post('e1', `/leads/${lead.id}/calls/dial`)).body.error.code).toBe(
+      'NO_AGENT_PHONE',
+    );
+    await ctx.owner.user.update({ where: { id: id.e1 }, data: { phone: '+919800000001' } });
     const r = await post('e1', `/leads/${lead.id}/calls/dial`);
     expect(r.status).toBe(201);
     expect(r.body.providerRef).toMatch(/^sbx-call-/);

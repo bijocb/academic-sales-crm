@@ -16,6 +16,7 @@ import { SettingsService } from '../settings/settings.service';
 import { JobsService, RunSummary } from './jobs.service';
 import { FinanceService } from '../finance/finance.service';
 import { AiService } from '../ai/ai.service';
+import { CallsService } from '../calls/calls.service';
 import { DigestService } from '../insights/digest.service';
 
 const QUEUED = ['OPEN', 'ON_HOLD', 'IN_RECOVERY'] as const;
@@ -50,6 +51,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
     @Optional() private readonly finance?: FinanceService,
     @Optional() private readonly ai?: AiService,
     @Optional() private readonly digest?: DigestService,
+    @Optional() private readonly calls?: CallsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -74,6 +76,10 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
       await this.digest
         ?.schedule()
         .catch((e) => this.logger.warn({ err: e }, 'Insights digest scheduling failed'));
+      // Call recordings past their retention date (A-055).
+      await this.calls
+        ?.purgeExpired()
+        .catch((e) => this.logger.warn({ err: e }, 'Recording retention failed'));
       const jobs = await this.jobs.runDue({ workerId: this.workerId });
       const queue = await this.drainQueues();
       const payments = (await this.finance?.reconcilePending()) ?? { checked: 0 };

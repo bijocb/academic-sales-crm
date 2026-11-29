@@ -241,3 +241,13 @@ erDiagram
 | `messaging_settings`                 | per brand: `auto_qualify`, `keywords[]`; RLS                                                                                                                                                                   |
 | `persons.reachable_by_chat`          | true for a Messenger / Instagram person without phone or e-mail; `persons_contact_chk` allows it                                                                                                               |
 | `LeadChannel`, `ActivityType` values | + MESSENGER, INSTAGRAM; every brand gets "Facebook Messenger" and "Instagram DM" sources                                                                                                                       |
+
+## Calls: recording and AI analysis (A-055)
+
+| Table                      | Notes                                                                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `telephony_settings`       | per brand: recording / analysis switches (off), consent text, retention days (365), inbound numbers, fallback number, call-script rubric; RLS                       |
+| `call_sessions`            | click-to-call and routed incoming calls: lead, user, direction, provider + client reference (unique), status, the logged activity (unique); RLS                     |
+| `call_recordings`          | one per call activity: storage key (null once deleted), type, size, duration, consent announced, `delete_after`, `deleted_at`; RLS                                  |
+| `call_analyses`            | one per call activity: status, transcript (deleted with the audio), summary, next step, suggestions, script check, score 0–100, model, tokens, applied by / at; RLS |
+| `LeadEvent` `CALL_SUMMARY` | the AI summary kept on the lead after the recording is deleted                                                                                                      |

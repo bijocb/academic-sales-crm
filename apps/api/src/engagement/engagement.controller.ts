@@ -78,11 +78,6 @@ export class EngagementController {
     return this.engagement.logCall(requireOrg(p), id, body);
   }
 
-  @Post('leads/:id/calls/dial')
-  dial(@CurrentPrincipal() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
-    return this.engagement.dial(requireOrg(p), id);
-  }
-
   @Get('leads/:id/messages')
   messages(@CurrentPrincipal() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.engagement.messages(requireOrg(p), id);

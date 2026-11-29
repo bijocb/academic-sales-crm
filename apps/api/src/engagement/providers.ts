@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 /** A provider call failed. `permanent` = retrying will not help (invalid number, rejected template…). */
 export class ProviderError extends Error {
@@ -38,16 +38,46 @@ export abstract class SmsProvider {
   abstract send(m: SmsSend): Promise<{ providerRef: string }>;
 }
 
-/** Click-to-call: the provider rings the agent, then bridges to the customer. */
+/** A finished call as reported by the telephony provider (A-055). */
+export interface CallEvent {
+  /** The provider's id of the call. */
+  callId: string;
+  /** Our reference for calls we placed (click-to-call); null for incoming calls. */
+  clientRef: string | null;
+  direction: 'OUT' | 'IN';
+  /** Student's number (E.164). */
+  customerPhone: string;
+  /** The provider number that was called (incoming) or shown (outgoing), E.164. */
+  businessNumber: string | null;
+  /** The executive's phone that answered or placed the call, E.164. */
+  agentPhone: string | null;
+  startedAt: string;
+  durationSec: number;
+  status: 'ANSWERED' | 'NO_ANSWER' | 'BUSY' | 'FAILED';
+  recordingUrl: string | null;
+  /** The provider played the recording announcement before connecting. */
+  consentAnnounced: boolean;
+}
+
+/** Click-to-call, routing of incoming calls, call events and recordings (cloud telephony, A-055). */
 export abstract class TelephonyProvider {
   abstract readonly name: string;
+  /** Rings the agent first, then bridges to the customer; records (with the announcement) when asked. */
   abstract dial(c: {
     agentPhone: string | null;
     customerPhone: string;
     clientRef: string;
+    record?: boolean;
+    consentText?: string | null;
   }): Promise<{
     providerRef: string;
   }>;
+  /** Checks the provider's signature on a webhook request. */
+  abstract verify(raw: Buffer | undefined, headers: Record<string, string | undefined>): boolean;
+  /** Reads a call-ended event; null for events the CRM does not use. */
+  abstract parseEvent(body: unknown): CallEvent | null;
+  /** Downloads a recording from the provider. */
+  abstract fetchRecording(url: string): Promise<{ body: Buffer; contentType: string }>;
 }
 
 /**
@@ -81,11 +111,77 @@ export class SandboxSmsProvider extends SmsProvider {
   }
 }
 
-/** SANDBOX — DEVELOPMENT AND TESTS ONLY. Pretends to place a call and returns a reference. */
+/** Development/test only: the sandbox telephony webhooks are signed with this. */
+export const SANDBOX_TELEPHONY_SECRET = 'sandbox-telephony-secret-dev-only';
+
+/**
+ * SANDBOX — DEVELOPMENT AND TESTS ONLY. Pretends to place calls, accepts events signed with
+ * SANDBOX_TELEPHONY_SECRET (`x-sandbox-signature: <hex HMAC-SHA256 of the raw body>`) and serves recordings from
+ * memory (`sandbox://<name>`).
+ */
 export class SandboxTelephonyProvider extends TelephonyProvider {
   readonly name = 'sandbox-telephony';
-  async dial() {
+  readonly dials: Array<{
+    agentPhone: string | null;
+    customerPhone: string;
+    clientRef: string;
+    record?: boolean;
+    consentText?: string | null;
+  }> = [];
+  readonly recordings = new Map<string, Buffer>();
+  failNext = 0;
+  async dial(c: {
+    agentPhone: string | null;
+    customerPhone: string;
+    clientRef: string;
+    record?: boolean;
+    consentText?: string | null;
+  }) {
+    if (this.failNext > 0) {
+      this.failNext--;
+      throw new ProviderError('Agent phone unreachable (sandbox)', false);
+    }
+    this.dials.push(c);
     return { providerRef: `sbx-call-${randomUUID()}` };
+  }
+  verify(raw: Buffer | undefined, headers: Record<string, string | undefined>) {
+    const sig = headers['x-sandbox-signature'];
+    if (!raw || !sig || !/^[0-9a-f]{64}$/.test(sig)) return false;
+    const want = createHmac('sha256', SANDBOX_TELEPHONY_SECRET).update(raw).digest();
+    return timingSafeEqual(Buffer.from(sig, 'hex'), want);
+  }
+  parseEvent(body: unknown): CallEvent | null {
+    const b = (body ?? {}) as Record<string, unknown>;
+    if (b.event !== 'call.ended') return null;
+    return {
+      callId: String(b.callId),
+      clientRef: b.clientRef ? String(b.clientRef) : null,
+      direction: b.direction === 'IN' ? 'IN' : 'OUT',
+      customerPhone: String(b.customerPhone),
+      businessNumber: b.businessNumber ? String(b.businessNumber) : null,
+      agentPhone: b.agentPhone ? String(b.agentPhone) : null,
+      startedAt: String(b.startedAt),
+      durationSec: Number(b.durationSec ?? 0),
+      status: (['ANSWERED', 'NO_ANSWER', 'BUSY', 'FAILED'].includes(String(b.status))
+        ? b.status
+        : 'FAILED') as CallEvent['status'],
+      recordingUrl: b.recordingUrl ? String(b.recordingUrl) : null,
+      consentAnnounced: b.consentAnnounced === true,
+    };
+  }
+  async fetchRecording(url: string) {
+    const name = url.replace(/^sandbox:\/\//, '');
+    // A fixed sample for manual testing and e2e (separate processes cannot share the in-memory map).
+    if (name === 'sample')
+      return {
+        body: Buffer.from(
+          'SANDBOX-AUDIO:Executive: Good morning, greeting from the admissions team. Student: I would like to join a course but the fee is high. Executive: the fees can be paid in instalments. Next step: a counselling session tomorrow.',
+        ),
+        contentType: 'audio/mpeg',
+      };
+    const body = this.recordings.get(name);
+    if (!body) throw new ProviderError('Recording not found (sandbox)', false);
+    return { body, contentType: 'audio/mpeg' };
   }
 }
 

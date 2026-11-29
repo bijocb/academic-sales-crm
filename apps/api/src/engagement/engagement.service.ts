@@ -120,40 +120,6 @@ export class EngagementService implements OnModuleInit {
     });
   }
 
-  dial(p: OrgPrincipal, leadId: string) {
-    const telephony = this.providers.telephony;
-    return this.db.tenant(p.organizationId, async (tx) => {
-      const lead = await this.editableLead(tx, p, leadId);
-      if (!telephony)
-        throw conflict(
-          'TELEPHONY_NOT_CONFIGURED',
-          'Click-to-call is not set up yet — log the call manually.',
-        );
-      if (!lead.person.phoneE164) throw badRequest('NO_PHONE', 'This person has no phone number');
-      const me = await tx.user.findUniqueOrThrow({
-        where: { id: p.userId },
-        select: { phone: true },
-      });
-      try {
-        const r = await telephony.dial({
-          agentPhone: me.phone,
-          customerPhone: lead.person.phoneE164,
-          clientRef: `${leadId}:${p.userId}`,
-        });
-        return {
-          provider: telephony.name,
-          providerRef: r.providerRef,
-          doNotContact: lead.person.doNotContact,
-        };
-      } catch (e) {
-        throw conflict(
-          'TELEPHONY_FAILED',
-          e instanceof Error ? e.message : 'The call could not be placed',
-        );
-      }
-    });
-  }
-
   // --------------------------------------------------------------- messages
   /**
    * Everything that must hold before one message goes out on one channel. Returns the rendered message, or the

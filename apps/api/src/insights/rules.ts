@@ -14,7 +14,8 @@ export type InsightKind =
   | 'SOURCE_COST_SPIKE'
   | 'SOURCE_NO_ADMISSIONS'
   | 'TARGET_AT_RISK'
-  | 'STUCK_LEADS';
+  | 'STUCK_LEADS'
+  | 'EXEC_LOW_CALL_QUALITY';
 
 export interface Insight {
   /** Stable for the same subject and kind (used to de-duplicate). */
@@ -72,6 +73,8 @@ export interface InsightInput {
   executives: ExecRow[];
   sources: { current: SourceRow[]; previous: SourceRow[]; kind: 'source' | 'campaign' }[];
   targets: TargetRow[];
+  /** AI call quality per executive (A-055); empty when call analysis is off. */
+  callQuality?: Array<{ key: string; label: string; calls: number; avgScore: number | null }>;
 }
 
 const pct = (n: number, d: number) => (d ? Math.round((1000 * n) / d) / 10 : null);
@@ -289,6 +292,20 @@ export function computeInsights(input: InsightInput): Insight[] {
         evidence: { openLeads: open, avgAgeDays: avg },
         action: 'Close or move old leads to recovery, and set a dated next action on the rest.',
       });
+  }
+
+  for (const q of input.callQuality ?? []) {
+    if (q.key === 'none' || q.calls < 5 || q.avgScore === null || q.avgScore >= 60) continue;
+    out.push({
+      key: `EXEC_LOW_CALL_QUALITY:${q.key}`,
+      kind: 'EXEC_LOW_CALL_QUALITY',
+      severity: q.avgScore < 40 ? 'HIGH' : 'MEDIUM',
+      subject: { type: 'executive', id: q.key, name: q.label },
+      title: `${q.label}'s calls score ${q.avgScore}/100 on the call script`,
+      detail: `Average AI quality score over ${q.calls} analysed calls (target 60 or more).`,
+      evidence: { avgScore: q.avgScore, calls: q.calls },
+      action: `Listen to two of ${q.label}'s calls together and practise the weakest script steps (Reports → Call quality).`,
+    });
   }
 
   const rank = { HIGH: 0, MEDIUM: 1 } as const;

@@ -24,6 +24,7 @@ import { AdmissionPanel } from '@/components/admission-panel';
 import { AiPanel } from '@/components/ai-panel';
 import { QuickMessages } from '@/components/quick-messages';
 import { LeadChats } from '@/components/conversation';
+import { CallRecords } from '@/components/call-records';
 import { QualificationCard, QuotationsCard, StagePanel } from '@/components/pipeline-panel';
 
 const TYPE_TONE: Record<string, 'blue' | 'slate' | 'amber' | 'green'> = {
@@ -321,6 +322,13 @@ export default function LeadPage({ params }: { params: Promise<{ id: string }> }
             onChanged={changed}
           />
           {l.status !== 'MERGED' && <LeadChats leadId={l.id} onChanged={changed} />}
+          <CallRecords
+            key={`calls:${rev}`}
+            leadId={l.id}
+            brandId={l.brandId}
+            canEdit={l.canEdit}
+            onChanged={changed}
+          />
           {l.canEdit && !['MERGED', 'CLOSED_LOST'].includes(l.status) && (
             <QuickMessages leadId={l.id} onChanged={changed} />
           )}

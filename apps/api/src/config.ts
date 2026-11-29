@@ -77,6 +77,27 @@ const EnvSchema = z
       .string()
       .optional()
       .transform((v) => (v ? v : undefined)),
+    /** Call recordings (A-055): private S3-compatible bucket (AWS S3, Cloudflare R2…). */
+    RECORDINGS_S3_BUCKET: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+    RECORDINGS_S3_REGION: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+    RECORDINGS_S3_ENDPOINT: z
+      .url()
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    RECORDINGS_S3_ACCESS_KEY_ID: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+    RECORDINGS_S3_SECRET_ACCESS_KEY: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v : undefined)),
     /** Management assistant (A-052): Claude API key. Without it production has no assistant. */
     ANTHROPIC_API_KEY: z
       .string()

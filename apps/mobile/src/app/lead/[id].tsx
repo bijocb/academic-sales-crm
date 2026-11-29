@@ -155,7 +155,25 @@ export default function LeadScreen() {
   const tel = l ? telUrl(l.person.phone, l.person.piiMasked) : null;
   const stale = lead.stale || timeline.stale;
 
+  // Cloud telephony (A-055): the CRM rings this phone and connects the student; the call is logged and
+  // (where switched on) recorded by the CRM, so nothing is logged by hand.
+  const providers = useCached<{ telephony: string | null }>('/engagement/providers');
+  const viaCrm = !!providers.data?.telephony;
+  const dialViaCrm = async () => {
+    setNotice(null);
+    setError(null);
+    try {
+      const r = await api<{ recording: boolean }>(`/leads/${id}/calls/dial`, { method: 'POST' });
+      setNotice(
+        `Your phone will ring now — answer it to be connected. The call is logged automatically${r.recording ? ' and recorded' : ''}.`,
+      );
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+
   const dial = async () => {
+    if (viaCrm) return dialViaCrm();
     if (!tel) return;
     setNotice(null);
     dialing.current = new Date();
@@ -241,9 +259,13 @@ export default function LeadScreen() {
               <View style={s.row}>
                 <Button
                   title="Call now"
-                  disabled={!tel || stale}
+                  disabled={(!tel && !viaCrm) || stale}
                   onPress={() => void dial()}
-                  accessibilityHint="Opens the phone app; when you come back you log the outcome"
+                  accessibilityHint={
+                    viaCrm
+                      ? 'The CRM rings your phone and connects the student; the call is logged automatically'
+                      : 'Opens the phone app; when you come back you log the outcome'
+                  }
                 />
                 <Button
                   title="Log a call"

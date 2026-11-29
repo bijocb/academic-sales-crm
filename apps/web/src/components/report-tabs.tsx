@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 const TABS = [
   { href: '/reports', label: 'Overview' },
   { href: '/reports/mql', label: 'MQL' },
+  { href: '/reports/call-quality', label: 'Call quality' },
 ];
 
 /** Switches between the report pages. */

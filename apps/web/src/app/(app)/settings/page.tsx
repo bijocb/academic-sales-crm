@@ -18,6 +18,7 @@ import {
 } from '@/components/ui';
 import { api } from '@/lib/api';
 import { AiSettingsCard } from '@/components/ai-settings';
+import { CallSettingsCard } from '@/components/call-settings';
 import {
   formatInZone,
   minutesToTime,
@@ -58,6 +59,7 @@ export default function SettingsPage() {
           <Sla brand={brand} canEdit={canEdit} />
           <Stages brand={brand} canEdit={canEdit} />
           <AiSettingsCard brandId={brand.id} canEdit={canEdit} />
+          <CallSettingsCard brandId={brand.id} canEdit={canEdit} />
         </div>
       )}
     </>

@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import {
   DEFAULT_CHAT_KEYWORDS,
+  DEFAULT_CONSENT_TEXT,
+  DEFAULT_QUALITY_RUBRIC,
   DEFAULT_DOCUMENT_TYPES,
   DEFAULT_LOSS_REASONS,
   DEFAULT_PIPELINE,
@@ -99,6 +101,18 @@ export async function ensureBrandDefaults(
       data: { organizationId, brandId, keywords: [...DEFAULT_CHAT_KEYWORDS] },
     });
     created.push('messaging_settings');
+  }
+  // Call recording and analysis (A-055): off until an administrator switches them on.
+  if (!(await tx.telephonySettings.findUnique({ where: { brandId } }))) {
+    await tx.telephonySettings.create({
+      data: {
+        organizationId,
+        brandId,
+        consentText: DEFAULT_CONSENT_TEXT,
+        qualityRubric: DEFAULT_QUALITY_RUBRIC.map((c) => ({ ...c })),
+      },
+    });
+    created.push('telephony_settings');
   }
   if ((await tx.lossReason.count({ where: { brandId } })) === 0) {
     await tx.lossReason.createMany({
