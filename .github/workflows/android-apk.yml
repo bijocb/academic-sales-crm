@@ -1,0 +1,46 @@
+name: Android APK (test build)
+
+# Manual only: Actions tab -> "Android APK (test build)" -> Run workflow.
+# Builds an installable APK without an Expo account (expo prebuild + Gradle on GitHub's runner).
+# The release build is signed with the debug keystore of the generated project, so it is for TESTING
+# on phones only. Store releases use EAS (docs/MOBILE.md).
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: API base URL the app talks to
+        default: https://academic-sales-crm-web.vercel.app/api/v1
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install --clean
+      - run: ./gradlew assembleRelease --no-daemon
+        working-directory: apps/mobile/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crm-executive-android-apk
+          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
