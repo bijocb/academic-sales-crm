@@ -12,7 +12,7 @@ on:
         default: https://academic-sales-crm-web.vercel.app/api/v1
 
 permissions:
-  contents: read
+  contents: write # to attach the APK to a GitHub Release
 
 jobs:
   apk:
@@ -44,3 +44,12 @@ jobs:
           path: apps/mobile/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish the APK as a GitHub Release (one-tap download on a phone)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp apps/mobile/android/app/build/outputs/apk/release/*.apk crm-executive-test.apk
+          gh release create "apk-test-${{ github.run_number }}" crm-executive-test.apk \
+            --title "Android test APK #${{ github.run_number }}" \
+            --notes "Test build (debug-signed, placeholder package com.example.crmexec). Talks to ${{ inputs.api_url }}. Sign in with a CRM account; not for the Play Store."
