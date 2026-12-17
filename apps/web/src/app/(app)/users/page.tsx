@@ -245,12 +245,14 @@ function UserDetail({
     await Promise.all([user.reload(), assignments.reload()]);
     onChanged();
   };
-  const setStatus = (status: string) =>
+  const [activationPassword, setActivationPassword] = useState('');
+  const setStatus = (status: string, password?: string) =>
     run(async () => {
       if (reason.trim().length < 3)
         throw new Error('Enter a reason (at least 3 characters) first.');
-      await api(`/users/${userId}/status`, { method: 'POST', body: { status, reason } });
+      await api(`/users/${userId}/status`, { method: 'POST', body: { status, reason, password } });
       setReason('');
+      setActivationPassword('');
       await refresh();
     });
   const u = user.data;
@@ -335,17 +337,35 @@ function UserDetail({
               </Field>
             </div>
             {u.status === 'INVITED' && (
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await api(`/users/${userId}/resend-invite`, { method: 'POST' });
-                  })
-                }
-              >
-                Resend invite
-              </Button>
+              <>
+                <div className="min-w-64">
+                  <Field label={`Password to activate now (min ${PASSWORD_MIN_LENGTH} characters)`}>
+                    <Input
+                      type="password"
+                      autoComplete="new-password"
+                      value={activationPassword}
+                      onChange={(e) => setActivationPassword(e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <Button
+                  disabled={busy || activationPassword.length < PASSWORD_MIN_LENGTH}
+                  onClick={() => void setStatus('ACTIVE', activationPassword)}
+                >
+                  Activate now (no invitation)
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await api(`/users/${userId}/resend-invite`, { method: 'POST' });
+                    })
+                  }
+                >
+                  Resend invite
+                </Button>
+              </>
             )}
             {u.status === 'ACTIVE' && (
               <Button

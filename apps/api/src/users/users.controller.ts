@@ -75,7 +75,7 @@ export class UsersController {
     @Param('id', ParseUUIDPipe) id: string,
     @ZBody(UserStatusChangeSchema) body: z.infer<typeof UserStatusChangeSchema>,
   ) {
-    return this.users.setStatus(requireOrg(p), id, body.status, body.reason);
+    return this.users.setStatus(requireOrg(p), id, body.status, body.reason, body.password);
   }
 
   @Post('users/:id/resend-invite')

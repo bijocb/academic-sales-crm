@@ -178,6 +178,8 @@ export const UpdateUserSchema = z
 export const UserStatusChangeSchema = z.object({
   status: z.enum(['ACTIVE', 'SUSPENDED', 'DEACTIVATED']),
   reason,
+  /** Only for activating a user who is still INVITED: the password they will sign in with. */
+  password: password.optional(),
 });
 
 // ---------- roles ----------

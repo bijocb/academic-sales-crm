@@ -258,26 +258,47 @@ export class UsersService {
     id: string,
     status: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED',
     reason: string,
+    password?: string,
   ) {
     if (id === p.userId)
       throw badRequest('CANNOT_CHANGE_OWN_STATUS', 'You cannot change your own status');
+    // Activating a pending (invited) user without the invitation: the admin sets the password.
+    const passwordHash = password ? await hashPassword(password) : undefined;
     return this.db.tenant(p.organizationId, async (tx) => {
       const before = await this.loadManageable(tx, p, id);
       if (before.status === status) return before;
-      if (status === 'ACTIVE' && before.status === 'INVITED') {
-        throw badRequest('INVITE_PENDING', 'The user must accept the invitation first');
+      const activatingInvited = status === 'ACTIVE' && before.status === 'INVITED';
+      if (activatingInvited && !passwordHash) {
+        throw badRequest(
+          'INVITE_PENDING',
+          'Set a password to activate this user now, or wait for them to accept the invitation',
+        );
       }
+      if (passwordHash && !activatingInvited)
+        throw badRequest(
+          'PASSWORD_NOT_ALLOWED',
+          'A password can only be set when activating an invited user',
+        );
       if (status !== 'ACTIVE') await this.assertNotLastOrgAdmin(tx, { userId: id });
       const after = await tx.user.update({
         where: { id },
-        data: { status },
+        data: activatingInvited
+          ? { status, passwordHash, passwordChangedAt: this.clock.now() }
+          : { status },
         select: USER_PUBLIC_SELECT,
       });
+      if (activatingInvited) {
+        // The invitation link must stop working once the admin has activated the account.
+        await tx.authToken.updateMany({
+          where: { userId: id, type: 'INVITE', usedAt: null },
+          data: { usedAt: this.clock.now() },
+        });
+      }
       if (status !== 'ACTIVE')
         await this.auth.revokeAllSessions(tx, id, `user_${status.toLowerCase()}`);
       await this.audit.record(tx, {
         organizationId: p.organizationId,
-        action: `user.${status.toLowerCase()}`,
+        action: activatingInvited ? 'user.activated_with_password' : `user.${status.toLowerCase()}`,
         entityType: 'user',
         entityId: id,
         before: { status: before.status },

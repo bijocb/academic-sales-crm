@@ -257,6 +257,53 @@ describe('Access control', () => {
       expect(brands.body.map((x: { id: string }) => x.id)).toEqual([a.brands.B1]);
     });
 
+    it('admin activates an invited user with a password, without the invitation', async () => {
+      const created = await post('bm1', '/users', {
+        name: 'Direct Exec',
+        email: 'new4@a.test',
+        assignment: { roleId: a.roles.SALES_EXECUTIVE, scopeType: 'BRAND', brandId: a.brands.B1 },
+      });
+      expect(created.status).toBe(201);
+      const inviteToken = ctx.mail.lastTokenFor('new4@a.test');
+      const id = created.body.id;
+
+      const noPassword = await post('bm1', `/users/${id}/status`, {
+        status: 'ACTIVE',
+        reason: 'Joined today',
+      });
+      expect(noPassword.status).toBe(400);
+      expect(noPassword.body.error.code).toBe('INVITE_PENDING');
+
+      const activated = await post('bm1', `/users/${id}/status`, {
+        status: 'ACTIVE',
+        reason: 'Joined today',
+        password: 'Admin-Set-Pass-1',
+      });
+      expect(activated.status).toBe(200);
+      expect(activated.body.status).toBe('ACTIVE');
+      expect(JSON.stringify(activated.body)).not.toContain('Admin-Set-Pass-1');
+
+      const login = await bearer(ctx, 'new4@a.test', 'Admin-Set-Pass-1');
+      expect((await ctx.http().get('/api/v1/brands').set('Authorization', login)).status).toBe(200);
+
+      // The invitation link no longer works.
+      const reuse = await ctx
+        .http()
+        .post('/api/v1/auth/password/reset')
+        .set('x-crm-client', 'web')
+        .send({ token: inviteToken, newPassword: 'Another-Pass-2' });
+      expect(reuse.status).toBeGreaterThanOrEqual(400);
+
+      // A password is only accepted when activating an invited user.
+      const again = await post('bm1', `/users/${id}/status`, {
+        status: 'SUSPENDED',
+        reason: 'Test',
+        password: 'Not-Allowed-Pass-3',
+      });
+      expect(again.status).toBe(400);
+      expect(again.body.error.code).toBe('PASSWORD_NOT_ALLOWED');
+    });
+
     it('email addresses are unique across organizations', async () => {
       const res = await post('adminB', '/users', { name: 'Dup', email: 'bm1@a.test' });
       expect(res.status).toBe(409);
