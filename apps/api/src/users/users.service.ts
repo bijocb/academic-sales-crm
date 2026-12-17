@@ -10,6 +10,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { AccountTokensService } from '../auth/account-tokens.service';
 import { AuthService } from '../auth/auth.service';
+import { hashPassword } from '../auth/crypto';
 import type { ScopeSet, ScopeTarget } from '../auth/authz';
 import type { OrgPrincipal } from '../auth/principal';
 import { Clock } from '../common/clock';
@@ -139,6 +140,9 @@ export class UsersService {
         'Provide an initial role assignment within your scope',
       );
     }
+    const { password, ...profile } = input;
+    // Hashed before the transaction opens: Argon2id is deliberately slow.
+    const passwordHash = password ? await hashPassword(password) : undefined;
     const result = await this.db.tenant(p.organizationId, async (tx) => {
       // Email uniqueness is global (A-013); the tenant view cannot see other orgs' users,
       // so rely on the unique index and translate the error.
@@ -153,13 +157,15 @@ export class UsersService {
         user = await tx.user.create({
           data: {
             organizationId: p.organizationId,
-            email: input.email,
-            name: input.name,
-            phone: input.phone,
-            managerId: input.managerId,
-            maxActiveLeads: input.maxActiveLeads,
-            languages: input.languages ?? [],
-            status: 'INVITED',
+            email: profile.email,
+            name: profile.name,
+            phone: profile.phone,
+            managerId: profile.managerId,
+            maxActiveLeads: profile.maxActiveLeads,
+            languages: profile.languages ?? [],
+            ...(passwordHash
+              ? { status: 'ACTIVE', passwordHash, passwordChangedAt: this.clock.now() }
+              : { status: 'INVITED' }),
           },
           select: USER_PUBLIC_SELECT,
         });
@@ -171,12 +177,13 @@ export class UsersService {
       }
       await this.audit.record(tx, {
         organizationId: p.organizationId,
-        action: 'user.invited',
+        action: passwordHash ? 'user.created_with_password' : 'user.invited',
         entityType: 'user',
         entityId: user.id,
         after: user,
       });
       if (input.assignment) await this.grantInTx(tx, p, user.id, input.assignment);
+      if (passwordHash) return { user, token: null, orgName: '' };
       const token = await this.tokens.issue(
         tx,
         { id: user.id, organizationId: p.organizationId },
@@ -188,7 +195,15 @@ export class UsersService {
       });
       return { user, token, orgName: org.name };
     });
-    await this.tokens.sendInvite(result.user.email, result.user.name, result.orgName, result.token);
+    // Password set by the admin: no invitation to send.
+    if (result.token) {
+      await this.tokens.sendInvite(
+        result.user.email,
+        result.user.name,
+        result.orgName,
+        result.token,
+      );
+    }
     return result.user;
   }
 

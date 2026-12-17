@@ -158,6 +158,11 @@ export const CreateUserSchema = z.object({
   managerId: uuid.optional(),
   maxActiveLeads: z.number().int().min(0).max(10000).optional(),
   languages: languages.optional(),
+  /**
+   * Optional. When set, the user is created ACTIVE with this password and no invitation e-mail is
+   * sent; when omitted, an invitation link is e-mailed (the default).
+   */
+  password: password.optional(),
   /** Required unless the caller manages users organization-wide. */
   assignment: CreateRoleAssignmentSchema.optional(),
 });

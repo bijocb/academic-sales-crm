@@ -23,6 +23,8 @@ export function resolveDatabaseEnv(env: NodeJS.ProcessEnv = process.env): void {
       url.searchParams.set('pgbouncer', 'true');
       if (!url.searchParams.has('connection_limit')) url.searchParams.set('connection_limit', '3');
     }
+    // A sleeping Neon compute can take several seconds to wake; allow for it.
+    if (!url.searchParams.has('connect_timeout')) url.searchParams.set('connect_timeout', '15');
     env.APP_DATABASE_URL = url.toString();
   }
 }

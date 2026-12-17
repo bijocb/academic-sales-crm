@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { PASSWORD_MIN_LENGTH } from '@crm/contracts';
 import {
   AssignmentDraft,
   AssignmentPicker,
@@ -142,10 +143,12 @@ function InviteUser({
   const { canOrgWide } = useSession();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [setPassword, setSetPassword] = useState(false);
+  const [password, setPasswordValue] = useState('');
   const [assignment, setAssignment] = useState<AssignmentDraft>(emptyAssignment());
   const { busy, error, run } = useAction();
   return (
-    <Card title="Invite user">
+    <Card title={setPassword ? 'Add user' : 'Invite user'}>
       <form
         className="grid gap-4 sm:grid-cols-3"
         onSubmit={(e) => {
@@ -153,7 +156,12 @@ function InviteUser({
           void run(async () => {
             await api('/users', {
               method: 'POST',
-              body: { name, email, assignment: assignment.roleId ? assignment : undefined },
+              body: {
+                name,
+                email,
+                password: setPassword ? password : undefined,
+                assignment: assignment.roleId ? assignment : undefined,
+              },
             });
             onDone();
           });
@@ -165,16 +173,41 @@ function InviteUser({
         <Field label="Email">
           <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
-        <div className="hidden sm:block" />
+        <Field label="Access">
+          <Select
+            value={setPassword ? 'password' : 'invite'}
+            onChange={(e) => {
+              setSetPassword(e.target.value === 'password');
+              setPasswordValue('');
+            }}
+          >
+            <option value="invite">Send an invitation email</option>
+            <option value="password">Set a password now</option>
+          </Select>
+        </Field>
+        {setPassword && (
+          <Field label="Password" hint={`At least ${PASSWORD_MIN_LENGTH} characters`}>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={PASSWORD_MIN_LENGTH}
+              value={password}
+              onChange={(e) => setPasswordValue(e.target.value)}
+            />
+          </Field>
+        )}
         <AssignmentPicker value={assignment} onChange={setAssignment} options={options} />
         <div className="sm:col-span-3">
           <p className="mb-3 text-xs text-slate-500">
-            An invitation email with a 7-day link is sent.
+            {setPassword
+              ? 'The user is active immediately and no email is sent. Share the password securely.'
+              : 'An invitation email with a 7-day link is sent.'}
             {!canOrgWide('user.manage') && ' You must assign a role within your scope.'}
           </p>
           <ErrorText error={error} />
           <Button type="submit" disabled={busy} className="mt-2">
-            Send invitation
+            {setPassword ? 'Add user' : 'Send invitation'}
           </Button>
         </div>
       </form>

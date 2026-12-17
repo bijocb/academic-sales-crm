@@ -17,5 +17,12 @@ export default async function serverless(req: IncomingMessage, res: ServerRespon
     await app.init();
     return app.getHttpAdapter().getInstance() as Handler;
   })();
-  (await handler)(req, res);
+  try {
+    (await handler)(req, res);
+  } catch (e) {
+    // A failed start (e.g. the database was still waking up) must not be cached: the next
+    // request on this warm instance starts again instead of failing until it is recycled.
+    handler = undefined;
+    throw e;
+  }
 }
