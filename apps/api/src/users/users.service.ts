@@ -253,7 +253,7 @@ export class UsersService {
     });
   }
 
-  setStatus(
+  async setStatus(
     p: OrgPrincipal,
     id: string,
     status: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED',
