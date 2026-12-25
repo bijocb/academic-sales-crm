@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "feature/two-step-login": false } },
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile --filter @crm/api...",
   "buildCommand": "cd ../.. && pnpm --filter @crm/contracts build && cd apps/api && pnpm vercel-build",
   "outputDirectory": "public",
