@@ -65,9 +65,9 @@ async function fail(r: Response): Promise<never> {
   let code = 'HTTP_' + r.status;
   let message = `Request failed (${r.status})`;
   try {
-    const b = (await r.json()) as { code?: string; message?: string | string[] };
-    if (b.code) code = b.code;
-    if (b.message) message = Array.isArray(b.message) ? b.message.join(', ') : b.message;
+    const b = (await r.json()) as { error?: { code?: string; message?: string } };
+    if (b.error?.code) code = b.error.code;
+    if (b.error?.message) message = b.error.message;
   } catch {
     /* not JSON */
   }
@@ -128,10 +128,10 @@ export async function api<T>(
   return (r.status === 204 ? undefined : await r.json()) as T;
 }
 
-export async function signIn(email: string, password: string): Promise<void> {
+export async function signIn(email: string, password: string, code?: string): Promise<void> {
   const r = await raw('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, ...(code ? { code } : {}) }),
     auth: false,
   });
   if (!r.ok) await fail(r);

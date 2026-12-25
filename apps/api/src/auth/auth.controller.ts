@@ -6,6 +6,9 @@ import {
   ChangePasswordSchema,
   ForgotPasswordSchema,
   LoginSchema,
+  MfaDisableSchema,
+  MfaEnableSchema,
+  MfaSetupSchema,
   ResetPasswordSchema,
   z,
 } from '@crm/contracts';
@@ -14,6 +17,7 @@ import { unauthorized } from '../common/errors';
 import { Db } from '../db/db.service';
 import { APP_CONFIG, AppConfig } from '../config';
 import { AuthService, IssuedTokens } from './auth.service';
+import { MfaService } from './mfa.service';
 import { clearAuthCookies, REFRESH_COOKIE, setAuthCookies } from './cookies';
 import { CurrentPrincipal, Public } from './decorators';
 import type { Principal } from './principal';
@@ -26,6 +30,7 @@ const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 }, ip: { limit: 100, t
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly mfa: MfaService,
     private readonly db: Db,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
@@ -60,7 +65,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const tokens = await this.auth.login(body.email, body.password, clientInfo(req));
+    const tokens = await this.auth.login(body.email, body.password, clientInfo(req), body.code);
     return this.respond(req, res, tokens);
   }
 
@@ -121,6 +126,44 @@ export class AuthController {
       organization,
       permissions: p.authz.summary(),
     };
+  }
+
+  @Get('mfa')
+  mfaStatus(@CurrentPrincipal() p: Principal) {
+    return this.mfa.status(p);
+  }
+
+  @Throttle(AUTH_THROTTLE)
+  @Post('mfa/setup')
+  @HttpCode(200)
+  @ApiZodBody(MfaSetupSchema)
+  mfaSetup(
+    @CurrentPrincipal() p: Principal,
+    @ZBody(MfaSetupSchema) body: z.infer<typeof MfaSetupSchema>,
+  ) {
+    return this.mfa.setup(p, body.password);
+  }
+
+  @Throttle(AUTH_THROTTLE)
+  @Post('mfa/enable')
+  @HttpCode(200)
+  @ApiZodBody(MfaEnableSchema)
+  mfaEnable(
+    @CurrentPrincipal() p: Principal,
+    @ZBody(MfaEnableSchema) body: z.infer<typeof MfaEnableSchema>,
+  ) {
+    return this.mfa.enable(p, body.code);
+  }
+
+  @Throttle(AUTH_THROTTLE)
+  @Post('mfa/disable')
+  @HttpCode(204)
+  @ApiZodBody(MfaDisableSchema)
+  async mfaDisable(
+    @CurrentPrincipal() p: Principal,
+    @ZBody(MfaDisableSchema) body: z.infer<typeof MfaDisableSchema>,
+  ) {
+    await this.mfa.disable(p, body.password, body.code);
   }
 
   @Public()

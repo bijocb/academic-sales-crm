@@ -4,6 +4,7 @@ import { APP_CONFIG, AppConfig } from '../config';
 import { AccountTokensService } from './account-tokens.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { MfaService } from './mfa.service';
 
 @Global()
 @Module({
@@ -14,7 +15,7 @@ import { AuthService } from './auth.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, AccountTokensService],
-  exports: [AuthService, AccountTokensService],
+  providers: [AuthService, AccountTokensService, MfaService],
+  exports: [AuthService, AccountTokensService, MfaService],
 })
 export class AuthModule {}

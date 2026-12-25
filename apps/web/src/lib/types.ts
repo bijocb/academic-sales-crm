@@ -62,6 +62,7 @@ export interface User {
   phone: string | null;
   status: 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED';
   lastLoginAt: string | null;
+  mfaEnabled: boolean;
   languages: string[];
   maxActiveLeads: number | null;
 }
