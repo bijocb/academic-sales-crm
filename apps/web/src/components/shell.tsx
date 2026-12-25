@@ -161,6 +161,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <AvailabilityToggle />
             <NotificationBell />
             <span className="hidden text-slate-600 sm:inline">{session.me.user.name}</span>
+            <Link href="/account" className="text-brand-700 hover:underline">
+              Security
+            </Link>
             <button
               onClick={logout}
               className="rounded-md px-2 py-1 text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"

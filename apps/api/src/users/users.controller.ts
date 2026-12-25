@@ -78,6 +78,18 @@ export class UsersController {
     return this.users.setStatus(requireOrg(p), id, body.status, body.reason, body.password);
   }
 
+  @Post('users/:id/mfa/reset')
+  @HttpCode(204)
+  @RequirePermission('user.manage')
+  @ApiZodBody(ReasonSchema)
+  async resetMfa(
+    @CurrentPrincipal() p: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @ZBody(ReasonSchema) body: z.infer<typeof ReasonSchema>,
+  ) {
+    await this.users.resetMfa(requireOrg(p), id, body.reason);
+  }
+
   @Post('users/:id/resend-invite')
   @HttpCode(204)
   @RequirePermission('user.manage')

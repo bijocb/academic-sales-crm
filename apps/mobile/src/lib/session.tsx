@@ -11,7 +11,7 @@ type State = { status: 'loading' } | { status: 'signedOut' } | { status: 'signed
 interface Session {
   state: State;
   pushNote: string | null;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string, code?: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 const Ctx = createContext<Session | null>(null);
@@ -48,8 +48,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const value: Session = {
     state,
     pushNote,
-    signIn: async (email, password) => {
-      await signIn(email, password);
+    signIn: async (email, password, code) => {
+      await signIn(email, password, code);
       await start();
     },
     signOut: async () => {

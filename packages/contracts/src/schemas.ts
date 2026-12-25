@@ -39,7 +39,16 @@ const uuid = z.uuid();
 const reason = z.string().trim().min(3).max(500);
 
 // ---------- auth ----------
-export const LoginSchema = z.object({ email, password: z.string().min(1).max(200) });
+const currentPassword = z.string().min(1).max(200);
+const mfaCode = z.string().trim().min(6).max(20);
+export const LoginSchema = z.object({
+  email,
+  password: currentPassword,
+  code: mfaCode.optional(),
+});
+export const MfaSetupSchema = z.object({ password: currentPassword });
+export const MfaEnableSchema = z.object({ code: mfaCode });
+export const MfaDisableSchema = z.object({ password: currentPassword, code: mfaCode });
 export const ForgotPasswordSchema = z.object({ email });
 export const ResetPasswordSchema = z.object({
   token: z.string().min(20).max(200),

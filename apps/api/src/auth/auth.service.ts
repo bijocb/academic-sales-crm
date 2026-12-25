@@ -8,6 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, AppConfig } from '../config';
 import { badRequest, unauthorized } from '../common/errors';
 import { AccountTokensService } from './account-tokens.service';
+import { MfaService } from './mfa.service';
 import { Authz, Grant } from './authz';
 import { burnPasswordCheck, hashPassword, randomToken, sha256, verifyPassword } from './crypto';
 import type { Principal } from './principal';
@@ -47,11 +48,17 @@ export class AuthService {
     private readonly clock: Clock,
     private readonly audit: AuditService,
     private readonly accountTokens: AccountTokensService,
+    private readonly mfa: MfaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   // ---------------------------------------------------------------- login
-  async login(email: string, password: string, client: ClientInfo): Promise<IssuedTokens> {
+  async login(
+    email: string,
+    password: string,
+    client: ClientInfo,
+    code?: string,
+  ): Promise<IssuedTokens> {
     // system(): authentication happens before any tenant is known.
     const user = await this.db.system((tx) =>
       tx.user.findUnique({ where: { email }, include: { organization: true } }),
@@ -77,28 +84,19 @@ export class AuthService {
         return null;
       }
       if (!passwordOk) {
-        const failures = user.failedLoginCount + 1;
-        const lock = failures >= this.config.LOGIN_MAX_FAILURES;
-        await tx.user.update({
-          where: { id: user.id },
-          data: lock
-            ? {
-                failedLoginCount: 0,
-                lockedUntil: new Date(now.getTime() + this.config.LOGIN_LOCK_MINUTES * 60_000),
-              }
-            : { failedLoginCount: failures },
-        });
-        await this.audit.record(tx, {
-          organizationId: user.organizationId,
-          actorUserId: user.id,
-          action: lock ? 'auth.account_locked' : 'auth.login_failed',
-          entityType: 'user',
-          entityId: user.id,
-        });
+        await this.recordFailure(tx, user, now, 'auth.login_failed');
         return null;
       }
       if (user.status !== 'ACTIVE' || (user.organization && user.organization.status !== 'ACTIVE'))
         return null;
+      if (user.mfaEnabled) {
+        // No code yet: ask for it. The failure counter is neither raised nor reset.
+        if (!code) return 'MFA_REQUIRED' as const;
+        if (!(await this.mfa.verify(tx, user, code))) {
+          const locked = await this.recordFailure(tx, user, now, 'auth.mfa_failed');
+          return locked ? null : ('INVALID_MFA_CODE' as const);
+        }
+      }
       await tx.user.update({
         where: { id: user.id },
         data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now },
@@ -114,7 +112,39 @@ export class AuthService {
       return tokens;
     });
     if (!outcome) throw INVALID_CREDENTIALS();
+    if (outcome === 'MFA_REQUIRED')
+      throw unauthorized('MFA_REQUIRED', 'Enter the code from your authenticator app');
+    if (outcome === 'INVALID_MFA_CODE')
+      throw unauthorized('INVALID_MFA_CODE', 'That code is not valid');
     return outcome;
+  }
+
+  /** Counts a failed password or code toward the lockout. Returns true when this one locked it. */
+  private async recordFailure(
+    tx: Tx,
+    user: { id: string; organizationId: string | null; failedLoginCount: number },
+    now: Date,
+    action: string,
+  ): Promise<boolean> {
+    const failures = user.failedLoginCount + 1;
+    const lock = failures >= this.config.LOGIN_MAX_FAILURES;
+    await tx.user.update({
+      where: { id: user.id },
+      data: lock
+        ? {
+            failedLoginCount: 0,
+            lockedUntil: new Date(now.getTime() + this.config.LOGIN_LOCK_MINUTES * 60_000),
+          }
+        : { failedLoginCount: failures },
+    });
+    await this.audit.record(tx, {
+      organizationId: user.organizationId,
+      actorUserId: user.id,
+      action: lock ? 'auth.account_locked' : action,
+      entityType: 'user',
+      entityId: user.id,
+    });
+    return lock;
   }
 
   // -------------------------------------------------------------- refresh

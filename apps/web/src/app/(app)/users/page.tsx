@@ -367,6 +367,20 @@ function UserDetail({
                 </Button>
               </>
             )}
+            {u.mfaEnabled && (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await api(`/users/${userId}/mfa/reset`, { method: 'POST', body: { reason } });
+                    await refresh();
+                  })
+                }
+              >
+                Reset two-step login
+              </Button>
+            )}
             {u.status === 'ACTIVE' && (
               <Button
                 variant="secondary"

@@ -42,7 +42,8 @@ export async function api<T = unknown>(
         ? JSON.stringify(init.body)
         : undefined,
   });
-  if (res.status === 401 && init.retry !== false && !path.startsWith('/auth/')) {
+  const signedInCall = !path.startsWith('/auth/') || path.startsWith('/auth/mfa');
+  if (res.status === 401 && init.retry !== false && signedInCall) {
     if (await refreshOnce()) return api<T>(path, { ...init, retry: false });
     if (typeof window !== 'undefined') window.location.href = '/login';
   }

@@ -10,6 +10,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { AccountTokensService } from '../auth/account-tokens.service';
 import { AuthService } from '../auth/auth.service';
+import { MfaService } from '../auth/mfa.service';
 import { hashPassword } from '../auth/crypto';
 import type { ScopeSet, ScopeTarget } from '../auth/authz';
 import type { OrgPrincipal } from '../auth/principal';
@@ -29,6 +30,7 @@ export const USER_PUBLIC_SELECT = {
   maxActiveLeads: true,
   languages: true,
   lastLoginAt: true,
+  mfaEnabled: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.UserSelect;
@@ -79,6 +81,7 @@ export class UsersService {
     private readonly clock: Clock,
     private readonly tokens: AccountTokensService,
     private readonly auth: AuthService,
+    private readonly mfa: MfaService,
   ) {}
 
   async list(p: OrgPrincipal, query: PageQuery & { status?: string }) {
@@ -306,6 +309,24 @@ export class UsersService {
         reason,
       });
       return after;
+    });
+  }
+
+  /** Lost phone: turns two-step login off for someone else and signs them out everywhere. */
+  async resetMfa(p: OrgPrincipal, id: string, reason: string) {
+    if (id === p.userId)
+      throw badRequest('CANNOT_RESET_OWN_MFA', 'Turn it off under Account security instead');
+    await this.db.tenant(p.organizationId, async (tx) => {
+      await this.loadManageable(tx, p, id);
+      await this.mfa.clear(tx, id);
+      await this.auth.revokeAllSessions(tx, id, 'mfa_reset');
+      await this.audit.record(tx, {
+        organizationId: p.organizationId,
+        action: 'user.mfa_reset',
+        entityType: 'user',
+        entityId: id,
+        reason,
+      });
     });
   }
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Text, TextInput, View } from 'react-native';
-import { API_URL } from '../lib/api';
+import { API_URL, ApiError } from '../lib/api';
 import { useSession } from '../lib/session';
 import { Banner, Button, Muted, s } from '../lib/ui';
 
@@ -8,6 +8,8 @@ export default function SignIn() {
   const { signIn } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -15,9 +17,10 @@ export default function SignIn() {
     setBusy(true);
     setError(null);
     try {
-      await signIn(email.trim(), password);
+      await signIn(email.trim(), password, needsCode ? code.trim() : undefined);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Sign-in failed');
+      if (e instanceof ApiError && e.code === 'MFA_REQUIRED') setNeedsCode(true);
+      else setError(e instanceof Error ? e.message : 'Sign-in failed');
     } finally {
       setBusy(false);
     }
@@ -61,6 +64,18 @@ export default function SignIn() {
           onChangeText={setPassword}
           onSubmitEditing={() => void submit()}
         />
+        {needsCode ? (
+          <TextInput
+            style={s.input}
+            accessibilityLabel="Code from your authenticator app, or a recovery code"
+            placeholder="Authenticator or recovery code"
+            autoCapitalize="none"
+            autoComplete="one-time-code"
+            value={code}
+            onChangeText={setCode}
+            onSubmitEditing={() => void submit()}
+          />
+        ) : null}
         {error ? <Banner tone="red">{error}</Banner> : null}
         <Button
           title="Sign in"
